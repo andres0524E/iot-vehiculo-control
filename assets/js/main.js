@@ -12,6 +12,7 @@ import { AuthSessionManager } from "./auth-session.js";
 import { AdminViewController } from "./admin-view.js";
 import { DemoEditorController } from "./demo-editor.js";
 import { GuestViewController } from "./guest-view.js";
+import { GestosViewController } from "./cv/gestos-view.js";
 import { formatear_fecha_hora, formatear_nombre_comando, resolver_nombre_evento } from "./format-utils.js";
 import { mostrar_notificacion } from "./toast.js";
 
@@ -30,6 +31,11 @@ const auth_session = new AuthSessionManager(api);
 const cmd_controller = new CommandController(api, ui);
 const demo_controller = new DemoController(api, ui, cmd_controller);
 const monitoring_view = new MonitoringView();
+const gestos_view = new GestosViewController(api, ui, {
+  on_rds_confirmado: (ok, es_error_db = false) => {
+    actualizar_rds_autentico(ok, es_error_db);
+  }
+});
 
 let api_en_linea = false;
 let rds_confirmado = false;
@@ -98,7 +104,10 @@ const monitoring_sync = new MonitoringSync(
   }
 );
 
-const navigation = new NavigationController((vista, cambio) => {
+const navigation = new NavigationController((vista, cambio, vista_previa) => {
+  if (vista_previa === "gestos" && vista !== "gestos") {
+    gestos_view.al_salir_de_vista();
+  }
   if (vista === "monitoreo" && cambio) {
     monitoring_sync.sincronizar_todo("cambio_pestana", { silencioso: false });
   } else if (vista === "administracion" && cambio) {
@@ -114,8 +123,10 @@ const ws_client = new WsClient(
   (estado, texto) => {
     ui.actualizar_indicador_ws(estado, texto);
     monitoring_sync.actualizar_estado_ws(estado);
+    gestos_view.establecer_disponibilidad_red({ ws: estado === "online" });
   },
   (payload) => {
+    gestos_view.procesar_evento_ws(payload);
     const ev = payload.evento || "mensaje";
     const f_ws = formatear_fecha_hora(payload.timestamp);
     const ts = f_ws.valido ? f_ws.hora : "";
@@ -231,6 +242,9 @@ const admin_view = new AdminViewController(api, auth_session, {
     const nombre_demo = select_demo?.selectedOptions?.[0]?.textContent || `Demo #${id_demo}`;
     monitoring_sync.registrar_demo_local("ejecutando", nombre_demo);
     await demo_controller.iniciar_demo_seleccionada(id_demo);
+  },
+  on_capacidades_actualizadas: async () => {
+    await cargar_datos_iniciales();
   }
 });
 
@@ -246,12 +260,14 @@ const guest_view = new GuestViewController(api, auth_session, cmd_controller, ui
         { alias: guest_view.alias_invitado, duracion_min: guest_view.duracion_prueba_minutos }
       );
       cmd_controller.establecer_bloqueo_invitado(false);
+      gestos_view.establecer_bloqueo_invitado(false);
       cmd_controller.establecer_filtro_codigos(info.codigos_permitidos || CODIGOS_BASICOS_INVITADO);
       await cambiar_vehiculo_activo(Number(info.id_vehiculo || 1), { forzar: true });
       navigation.cambiar_vista("control");
     } else {
       const es_invitado = auth_session.obtener_rol() === "invitado";
       cmd_controller.establecer_bloqueo_invitado(es_invitado);
+      gestos_view.establecer_bloqueo_invitado(es_invitado);
       cmd_controller.establecer_filtro_codigos(es_invitado ? CODIGOS_BASICOS_INVITADO : null);
       await cambiar_vehiculo_activo(Number(config.id_vehiculo || 1), { forzar: true });
     }
@@ -367,6 +383,7 @@ function aplicar_rol_en_interfaz() {
     }
     btn_editor?.classList.add("d-none");
     cmd_controller.establecer_bloqueo_invitado(!guest_view.sesion_activa);
+    gestos_view.establecer_bloqueo_invitado(!guest_view.sesion_activa);
     cmd_controller.establecer_filtro_codigos(guest_view.codigos_permitidos || CODIGOS_BASICOS_INVITADO);
   } else {
     sec_mis_vehiculos?.classList.remove("d-none");
@@ -375,6 +392,7 @@ function aplicar_rol_en_interfaz() {
     document.body.classList.remove("guest-browsing", "has-guest-trial");
     btn_editor?.classList.remove("d-none");
     cmd_controller.establecer_bloqueo_invitado(false);
+    gestos_view.establecer_bloqueo_invitado(false);
     cmd_controller.establecer_filtro_codigos(null);
   }
 
@@ -395,6 +413,7 @@ async function comprobar_conectividad_aws(silencioso = true) {
       api_en_linea = true;
       ui.actualizar_indicador_api("online", "Disponible");
     }
+    gestos_view.establecer_disponibilidad_red({ api: true });
 
     if (salud?.rds_conectada === true) {
       actualizar_rds_autentico(true, false);
@@ -410,6 +429,7 @@ async function comprobar_conectividad_aws(silencioso = true) {
       rds_confirmado = false;
       ui.actualizar_indicador_api("offline", "No disponible");
       ui.actualizar_indicador_rds("neutral", "Sin verificar (API Caída)");
+      gestos_view.establecer_disponibilidad_red({ api: false });
     }
   }
 }
@@ -418,12 +438,16 @@ async function cargar_datos_iniciales() {
   await comprobar_conectividad_aws(false);
 
   try {
-    const [vehiculo, comandos, demos_remotas] = await Promise.all([
+    const [vehiculo, comandos_remotos, demos_remotas] = await Promise.all([
       api.obtener_vehiculo(config.id_vehiculo),
       api.obtener_comandos(config.id_vehiculo),
       api.obtener_demos(config.id_vehiculo)
     ]);
 
+    const comandos = admin_view.sincronizar_catalogo_con_capacidades(
+      comandos_remotos,
+      config.id_vehiculo
+    );
     const demos = combinar_demos_con_locales(demos_remotas, config.id_vehiculo);
     catalogo_cargado = true;
     actualizar_rds_autentico(true, false);
@@ -433,6 +457,7 @@ async function cargar_datos_iniciales() {
     }
 
     cmd_controller.configurar_catalogo(comandos);
+    gestos_view.configurar_catalogo(comandos);
     demo_editor.configurar_comandos_unidad(comandos);
     monitoring_sync.establecer_catalogo_demos(demos);
     ui.renderizar_selector_demos(demos);
@@ -671,9 +696,10 @@ document.getElementById("btn-cancel-demo")?.addEventListener("click", () => {
 window.addEventListener("keydown", (e) => {
   const tag = document.activeElement?.tagName;
   const modal_abierto = Boolean(document.querySelector(".modal.show"));
+  const vista = navigation.obtener_vista_actual();
   if (
     !modal_abierto &&
-    navigation.obtener_vista_actual() === "control" &&
+    (vista === "control" || vista === "gestos") &&
     e.code === "Space" &&
     tag !== "BUTTON" &&
     tag !== "SELECT" &&
@@ -681,7 +707,11 @@ window.addEventListener("keydown", (e) => {
     tag !== "TEXTAREA"
   ) {
     e.preventDefault();
-    cmd_controller.ejecutar_detener_prioritario("barra espaciadora presionada");
+    if (vista === "gestos") {
+      gestos_view.ejecutar_detener_prioritario("barra espaciadora presionada");
+    } else {
+      cmd_controller.ejecutar_detener_prioritario("barra espaciadora presionada");
+    }
   }
 });
 
@@ -691,6 +721,7 @@ navigation.iniciar();
 admin_view.iniciar();
 demo_editor.iniciar();
 guest_view.iniciar();
+gestos_view.iniciar();
 renderizar_directorio_cuentas_login();
 aplicar_rol_en_interfaz();
 

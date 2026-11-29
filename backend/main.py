@@ -101,7 +101,24 @@ def eliminar_vehiculo(id_vehiculo: int, autorizado: bool = Depends(verificar_aut
 # ==================== comandos (4 sp) ====================
 @app.get("/vehiculos/{id_vehiculo}/comandos", tags=["comandos"], summary="obtener comandos del vehiculo (sp_obtener_comandos_vehiculo)")
 def listar_comandos_vehiculo(id_vehiculo: int):
-    return service.obtener_comandos_vehiculo(id_vehiculo)
+    from app.core.db import obtener_conexion
+    with obtener_conexion() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT c.id_comando, c.id_vehiculo, c.nombre, c.codigo, c.descripcion, c.activo
+                FROM comandos c
+                LEFT JOIN vehiculos v ON v.id_vehiculo = c.id_vehiculo
+                LEFT JOIN modelo_comandos mc
+                  ON mc.id_modelo = COALESCE(v.id_modelo, 1) AND mc.codigo = c.codigo
+                WHERE c.id_vehiculo = %s
+                  AND c.activo = 1
+                  AND COALESCE(mc.activo, 1) = 1
+                ORDER BY c.codigo ASC
+                """,
+                (id_vehiculo,),
+            )
+            return cur.fetchall()
 
 
 @app.post("/comandos", status_code=201, tags=["comandos"], summary="crear comando (sp_crear_comando)")
@@ -142,6 +159,27 @@ def registrar_historial(datos: HistorialRegistrarSchema):
 
 @app.post("/movimientos", status_code=201, tags=["estado", "historial"], summary="ejecutar movimiento individual atomico y notificar por websocket")
 async def registrar_movimiento_individual(datos: MovimientoIndividualSchema):
+    from app.core.db import obtener_conexion
+    with obtener_conexion() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT c.activo AS cmd_activo, COALESCE(mc.activo, 1) AS mod_activo, c.nombre
+                FROM comandos c
+                LEFT JOIN vehiculos v ON v.id_vehiculo = c.id_vehiculo
+                LEFT JOIN modelo_comandos mc
+                  ON mc.id_modelo = COALESCE(v.id_modelo, 1) AND mc.codigo = c.codigo
+                WHERE c.id_comando = %s
+                LIMIT 1
+                """,
+                (datos.id_comando,),
+            )
+            fila = cur.fetchone()
+            if fila and (not bool(fila.get("cmd_activo", 1)) or not bool(fila.get("mod_activo", 1))):
+                raise HTTPException(
+                    status_code=403,
+                    detail=f"El comando '{fila.get('nombre')}' está desactivado por el administrador"
+                )
     return await service.ejecutar_movimiento_individual(datos)
 
 

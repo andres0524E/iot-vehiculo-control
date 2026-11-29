@@ -7,6 +7,7 @@ export class NavigationController {
     this.vista_actual = "control";
     this.tabs = Array.from(document.querySelectorAll("[data-view-target]"));
     this.paneles_control = Array.from(document.querySelectorAll(".view-control"));
+    this.paneles_gestos = Array.from(document.querySelectorAll(".view-gestos"));
     this.paneles_monitoreo = Array.from(document.querySelectorAll(".view-monitoreo"));
     this.paneles_administracion = Array.from(document.querySelectorAll(".view-administracion"));
 
@@ -25,6 +26,7 @@ export class NavigationController {
 
   _leer_vista_desde_hash() {
     const hash = String(window.location.hash || "").toLowerCase();
+    if (hash === "#gestos") return "gestos";
     if (hash === "#monitoreo") return "monitoreo";
     if (hash === "#administracion" || hash === "#admin") return "administracion";
     return "control";
@@ -111,9 +113,11 @@ export class NavigationController {
     }
 
     let destino = "control";
-    if (vista === "monitoreo") destino = "monitoreo";
+    if (vista === "gestos") destino = "gestos";
+    else if (vista === "monitoreo") destino = "monitoreo";
     else if (vista === "administracion") destino = "administracion";
 
+    const vista_previa = this.vista_actual;
     const cambio = destino !== this.vista_actual;
 
     this.vista_actual = destino;
@@ -133,6 +137,9 @@ export class NavigationController {
       if (el.id === "seccion-mis-vehiculos" || el.id === "seccion-catalogo-invitado") return;
       el.hidden = destino !== "control";
     });
+    this.paneles_gestos.forEach((el) => {
+      el.hidden = destino !== "gestos";
+    });
     this.paneles_monitoreo.forEach((el) => {
       el.hidden = destino !== "monitoreo";
     });
@@ -148,7 +155,7 @@ export class NavigationController {
     }
 
     if (notificar && typeof this.on_view_change === "function") {
-      this.on_view_change(destino, cambio);
+      this.on_view_change(destino, cambio, vista_previa);
     }
   }
 }

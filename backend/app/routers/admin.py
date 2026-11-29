@@ -418,6 +418,16 @@ def actualizar_comandos_modelo(
                         1 if item.activo else 0,
                     ),
                 )
+                cur.execute(
+                    """
+                    UPDATE comandos c
+                    INNER JOIN vehiculos v ON v.id_vehiculo = c.id_vehiculo
+                    SET c.activo = %s
+                    WHERE (v.id_modelo = %s OR (%s = 1 AND v.id_modelo IS NULL))
+                      AND c.codigo = %s
+                    """,
+                    (1 if item.activo else 0, id_modelo, id_modelo, item.codigo),
+                )
 
             registrar_auditoria(
                 cur,

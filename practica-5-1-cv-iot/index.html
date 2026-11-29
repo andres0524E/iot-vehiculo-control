@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="es" data-bs-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#25262c">
+  <title>Excavator 3000 · Control por Gestos</title>
+  <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="./css/styles.css">
+</head>
+<body class="app">
+
+  <!-- ================= CABECERA RETRO-TECH ================= -->
+  <header class="app-head">
+    <div class="app-title">
+      <i class="bi bi-controller" aria-hidden="true"></i>
+      <div class="app-title-text">
+        <h1 id="vehicle-name">Excavator 3000</h1>
+        <small id="vehicle-meta">Control por gestos con cámara · Visión por computadora</small>
+      </div>
+    </div>
+
+    <div class="head-actions">
+      <button id="btn-refresh-health" type="button" class="btn refresh-btn" aria-label="Comprobar estado de servicios">
+        <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
+        <span class="refresh-text">Verificar red</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ================= CARCASA PRINCIPAL DEL CONTROL POR GESTOS ================= -->
+  <main class="deck">
+
+    <!-- 1. LÁMPARAS DE CONECTIVIDAD (Estilo idéntico al Control 4.1–4.3) -->
+    <section aria-label="Estado de cámara y conectividad" class="stat-grid">
+      <div id="ind-cam" class="status-card status-neutral" role="status" aria-live="polite">
+        <i id="ind-cam-icon" class="bi bi-camera-video-off status-icon" aria-hidden="true"></i>
+        <div class="status-info">
+          <span class="status-label">Cámara Web</span>
+          <strong id="ind-cam-text" class="status-value">Cámara cerrada</strong>
+        </div>
+      </div>
+
+      <div id="ind-ws" class="status-card status-warning" role="status" aria-live="polite">
+        <i id="ind-ws-icon" class="bi bi-arrow-repeat status-icon" aria-hidden="true"></i>
+        <div class="status-info">
+          <span class="status-label">WebSocket WSS</span>
+          <strong id="ind-ws-text" class="status-value">Conectando</strong>
+        </div>
+      </div>
+
+      <div id="ind-api" class="status-card status-warning" role="status" aria-live="polite">
+        <i id="ind-api-icon" class="bi bi-cloud-arrow-up status-icon" aria-hidden="true"></i>
+        <div class="status-info">
+          <span class="status-label">Servidor AWS · API</span>
+          <strong id="ind-api-text" class="status-value">Comprobando</strong>
+        </div>
+      </div>
+
+      <div id="ind-rds" class="status-card status-neutral" role="status" aria-live="polite">
+        <i id="ind-rds-icon" class="bi bi-database-dash status-icon" aria-hidden="true"></i>
+        <div class="status-info">
+          <span class="status-label">Amazon RDS</span>
+          <strong id="ind-rds-text" class="status-value">Sin verificar</strong>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. BARRA COMPACTA DE CÁMARA, MODO DE ENVÍO Y PARO PRIORITARIO -->
+    <section class="safety-bar" aria-label="Controles de cámara y seguridad">
+      <div class="safety-bar-left">
+        <button id="btn-toggle-camera" type="button" class="btn btn-sm btn-warning text-dark fw-bold">
+          <i class="bi bi-camera-video-fill" aria-hidden="true"></i>
+          <span>Iniciar Cámara</span>
+        </button>
+
+        <button id="btn-calibrate" type="button" class="btn btn-sm btn-outline-light fw-semibold" title="Centrar postura neutral de tus manos">
+          <i class="bi bi-crosshair" aria-hidden="true"></i>
+          <span>Calibrar</span>
+        </button>
+      </div>
+
+      <div class="safety-bar-toggles">
+        <div class="form-check form-switch mb-0">
+          <input class="form-check-input" type="checkbox" role="switch" id="switch-mirror-video" checked>
+          <label class="form-check-label small fw-semibold" for="switch-mirror-video">Espejo</label>
+        </div>
+
+        <div class="form-check form-switch mb-0" title="En Modo Local practicas gestos sin enviar órdenes al servidor">
+          <input class="form-check-input" type="checkbox" role="switch" id="switch-local-mode" checked>
+          <label class="form-check-label small fw-bold text-info" for="switch-local-mode">Modo Local</label>
+        </div>
+
+        <div class="form-check form-switch mb-0" title="Actívalo (con Modo Local apagado) para enviar movimientos a AWS">
+          <input class="form-check-input" type="checkbox" role="switch" id="switch-arm-send">
+          <label class="form-check-label small fw-bold text-warning" for="switch-arm-send">Enviar a AWS</label>
+        </div>
+      </div>
+
+      <div class="safety-bar-stop">
+        <button id="btn-emergency-stop" type="button" class="btn stop-priority-btn">
+          <i class="bi bi-octagon-fill" aria-hidden="true"></i>
+          <span>Detener (Espacio)</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- 3. ZONA PRINCIPAL: VISOR DE CÁMARA (IZQ) + LCD Y GUÍA VISUAL DE GESTOS (DER) -->
+    <div class="workspace-grid">
+
+      <!-- COLUMNA IZQUIERDA: CÁMARA + 21 PUNTOS + ESTADO DE MANOS -->
+      <section class="plate-box camera-panel" aria-label="Visor de cámara y seguimiento de manos">
+        <div class="plate-head">
+          <span class="plate-title">
+            <i class="bi bi-hand-index-thumb" aria-hidden="true"></i>
+            Visor de Gestos
+          </span>
+          <div class="d-flex align-items-center gap-2">
+            <span id="cv-model-badge" class="badge bg-secondary d-none"></span>
+            <span id="cv-fps-badge" class="badge bg-dark border border-secondary font-monospace">0 FPS</span>
+          </div>
+        </div>
+
+        <div id="video-stage" class="video-stage" data-hud-state="idle">
+          <video id="cv-video" class="cv-video is-mirrored" playsinline muted></video>
+          <canvas id="cv-canvas" class="cv-canvas" width="640" height="360" aria-label="Puntos anatómicos de las manos"></canvas>
+
+          <!-- HUD animado sobre la cámara para confirmar visualmente cada movimiento -->
+          <div id="camera-hud" class="camera-hud is-hidden" aria-live="polite">
+            <div class="hud-ring-wrap">
+              <svg class="hud-ring-svg" viewBox="0 0 44 44" aria-hidden="true">
+                <circle class="hud-ring-bg" cx="22" cy="22" r="18"></circle>
+                <circle id="hud-ring-progress" class="hud-ring-fg" cx="22" cy="22" r="18"></circle>
+              </svg>
+              <i id="hud-action-icon" class="bi bi-hand-index-thumb hud-action-icon" aria-hidden="true"></i>
+            </div>
+            <div class="hud-text-wrap">
+              <strong id="hud-action-title" class="hud-action-title">Listo</strong>
+              <span id="hud-action-sub" class="hud-action-sub">Sostén la postura</span>
+            </div>
+            <span id="hud-check-badge" class="hud-check-badge" aria-hidden="true">
+              <i class="bi bi-check-lg"></i>
+            </span>
+          </div>
+
+          <div id="camera-placeholder" class="camera-placeholder">
+            <i class="bi bi-camera-video text-warning fs-1 mb-2" aria-hidden="true"></i>
+            <p class="fw-bold mb-1">Cámara desactivada</p>
+            <p class="small text-secondary mb-0">
+              Pulsa <strong>Iniciar Cámara</strong> y muestra tus manos frente a la pantalla para controlar la excavadora.
+            </p>
+          </div>
+        </div>
+
+        <!-- Estado simple y amigable de ambas manos -->
+        <div class="hands-cards-grid mt-2">
+          <div class="hand-card hand-left">
+            <div class="d-flex justify-content-between align-items-center gap-2">
+              <span class="fw-bold small text-warning">
+                <i class="bi bi-arrows-move" aria-hidden="true"></i> Izquierda · Mover
+              </span>
+              <span id="left-hand-status" class="badge bg-secondary">No visible</span>
+            </div>
+            <div id="left-hand-metrics" class="small text-light opacity-75 mt-1">
+              Muestra tu mano izquierda
+            </div>
+          </div>
+
+          <div class="hand-card hand-right">
+            <div class="d-flex justify-content-between align-items-center gap-2">
+              <span class="fw-bold small text-info">
+                <i class="bi bi-gear-wide-connected" aria-hidden="true"></i> Derecha · Acciones
+              </span>
+              <span id="right-hand-status" class="badge bg-secondary">No visible</span>
+            </div>
+            <div id="right-hand-metrics" class="small text-light opacity-75 mt-1">
+              Muestra tu mano derecha
+            </div>
+          </div>
+        </div>
+
+        <!-- Panel desplegable cerrado por defecto para herramientas técnicas de prueba -->
+        <details class="lab-drawer mt-2">
+          <summary class="lab-drawer-summary">
+            <span><i class="bi bi-sliders me-1" aria-hidden="true"></i> Opciones de laboratorio y bitácora</span>
+            <span id="calibration-status-badge" class="badge bg-dark border border-secondary">Centro 0°</span>
+          </summary>
+
+          <div class="lab-drawer-body">
+            <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
+              <div class="d-flex align-items-center gap-2 flex-wrap">
+                <div class="d-flex align-items-center gap-1">
+                  <label for="input-confirm-ms" class="small text-secondary mb-0">Confirmar:</label>
+                  <input id="input-confirm-ms" type="number" min="100" max="1500" step="50" value="250" class="form-control form-control-sm time-input">
+                  <span class="small text-secondary">ms</span>
+                </div>
+                <div class="d-flex align-items-center gap-1">
+                  <label for="input-loss-ms" class="small text-secondary mb-0">Pérdida:</label>
+                  <input id="input-loss-ms" type="number" min="80" max="1500" step="20" value="200" class="form-control form-control-sm time-input">
+                  <span class="small text-secondary">ms</span>
+                </div>
+              </div>
+              <div class="d-flex align-items-center gap-2">
+                <span id="unit-test-result-badge" class="badge bg-dark border border-secondary">10 tests</span>
+                <button id="btn-run-unit-tests" type="button" class="btn btn-sm btn-outline-warning py-0 px-2">
+                  <i class="bi bi-check2-circle" aria-hidden="true"></i> Probar geometría
+                </button>
+              </div>
+            </div>
+
+            <div class="synth-buttons mb-2">
+              <button type="button" class="btn btn-sm btn-dark border-secondary" data-sim-scenario="AMBAS_MANOS_21_PTS">2 Manos</button>
+              <button type="button" class="btn btn-sm btn-dark border-secondary" data-sim-scenario="IZQ_AVANZAR">Avanzar</button>
+              <button type="button" class="btn btn-sm btn-dark border-secondary" data-sim-scenario="IZQ_RETROCEDER">Retroceder</button>
+              <button type="button" class="btn btn-sm btn-dark border-secondary" data-sim-scenario="IZQ_GIRAR_IZQ">Giro izq.</button>
+              <button type="button" class="btn btn-sm btn-dark border-secondary" data-sim-scenario="IZQ_GIRAR_DER">Giro der.</button>
+              <button type="button" class="btn btn-sm btn-dark border-secondary" data-sim-scenario="DER_SUBIR_BRAZO">Subir brazo</button>
+              <button type="button" class="btn btn-sm btn-dark border-secondary" data-sim-scenario="DER_BAJAR_BRAZO">Bajar brazo</button>
+              <button type="button" class="btn btn-sm btn-dark border-secondary" data-sim-scenario="DER_PALANCA_IZQ">Palanca izq.</button>
+              <button type="button" class="btn btn-sm btn-dark border-secondary" data-sim-scenario="DER_PALANCA_DER">Palanca der.</button>
+              <button type="button" class="btn btn-sm btn-dark border-secondary" data-sim-scenario="DER_LED">Luz LED</button>
+              <button type="button" class="btn btn-sm btn-dark border-secondary" data-sim-scenario="DER_SONIDO">Sonido</button>
+              <button type="button" class="btn btn-sm btn-outline-danger" data-sim-scenario="AMBOS_PUNOS">Ambos puños</button>
+              <button type="button" class="btn btn-sm btn-outline-warning" data-sim-scenario="CONFLICTO_BIMANUAL">Conflicto</button>
+              <button type="button" class="btn btn-sm btn-outline-secondary" data-sim-scenario="PERDIDA_MANOS">Sin manos</button>
+            </div>
+
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <span class="small fw-bold text-warning"><i class="bi bi-terminal me-1" aria-hidden="true"></i> Registro con hora</span>
+              <button id="btn-clear-console" type="button" class="btn btn-sm btn-outline-secondary py-0 px-2">Limpiar</button>
+            </div>
+            <div id="cv-console-log" class="console-log" role="log" aria-live="polite"></div>
+          </div>
+        </details>
+      </section>
+
+      <!-- COLUMNA DERECHA: PANTALLA LCD DE ESTADO + GUÍA ILUSTRADA DE MOVIMIENTOS -->
+      <section class="telemetry-column" aria-label="Estado actual y guía de movimientos">
+
+        <!-- Pantalla LCD Retro-Tech (4 fases limpias y entendibles) -->
+        <div class="lcd-panel">
+          <div class="d-flex justify-content-between align-items-center flex-wrap gap-1 mb-2 pb-1 border-bottom border-dark">
+            <div class="d-flex align-items-center gap-2">
+              <span class="fw-bold small text-uppercase">Estado:</span>
+              <span id="sys-state-badge" class="badge bg-info text-dark">LOCAL</span>
+            </div>
+            <span id="sys-state-detail" class="small fw-semibold">Modo prueba local</span>
+          </div>
+
+          <div class="pipeline-grid">
+            <div class="pipeline-box">
+              <div class="d-flex justify-content-between align-items-center">
+                <span class="pipeline-label">Gesto actual</span>
+                <span id="gesture-stability-pct" class="pipeline-label">0%</span>
+              </div>
+              <strong id="stage-gesture-name" class="pipeline-value">Sin manos</strong>
+              <div class="progress stability-progress my-1" role="progressbar" aria-label="Confirmación del gesto" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">
+                <div id="gesture-stability-bar" class="progress-bar bg-dark" style="width: 0%"></div>
+              </div>
+              <small id="stage-gesture-meta" class="pipeline-meta">Coloca una mano frente a la cámara</small>
+            </div>
+
+            <div class="pipeline-box">
+              <span class="pipeline-label">Orden solicitada</span>
+              <strong id="stage-req-cmd" class="pipeline-value">Detener</strong>
+              <small id="stage-req-meta" class="pipeline-meta">En espera</small>
+            </div>
+
+            <div class="pipeline-box">
+              <span class="pipeline-label">Respuesta del servidor</span>
+              <strong id="stage-http-status" class="pipeline-value">En espera</strong>
+              <small id="stage-http-meta" class="pipeline-meta">Sin envío activo</small>
+            </div>
+
+            <div class="pipeline-box">
+              <span class="pipeline-label">Último aviso en vivo</span>
+              <strong id="stage-wss-event" class="pipeline-value">Detener</strong>
+              <small id="stage-wss-meta" class="pipeline-meta">Conectando...</small>
+            </div>
+          </div>
+        </div>
+
+        <!-- Guía Ilustrada de Gestos (clara, visual y sin columnas técnicas) -->
+        <div class="plate-box legend-plate">
+          <div class="plate-head">
+            <span class="plate-title">
+              <i class="bi bi-hand-index" aria-hidden="true"></i>
+              Guía de Movimientos
+            </span>
+            <span class="small text-secondary">Usa una mano a la vez</span>
+          </div>
+          <div class="table-responsive legend-table-wrap">
+            <table class="table table-dark table-sm align-middle mb-0">
+              <thead>
+                <tr>
+                  <th class="text-center" style="width: 58px;">Gesto</th>
+                  <th>Movimiento y postura</th>
+                  <th class="text-end" style="width: 90px;">Mano</th>
+                </tr>
+              </thead>
+              <tbody id="gesture-legend-tbody">
+                <tr>
+                  <td colspan="3" class="text-center text-secondary py-2">Cargando movimientos...</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+      </section>
+    </div>
+
+  </main>
+
+  <footer class="app-foot" aria-label="Créditos del proyecto">
+    <div class="credits-marquee">
+      <div class="credits-track">
+        <span class="credits-item">Desarrollado por Andrés Jeriel Cruz Reséndiz · Excavator 3000 · 2026</span>
+        <span class="credits-item" aria-hidden="true">Desarrollado por Andrés Jeriel Cruz Reséndiz · Excavator 3000 · 2026</span>
+        <span class="credits-item" aria-hidden="true">Desarrollado por Andrés Jeriel Cruz Reséndiz · Excavator 3000 · 2026</span>
+        <span class="credits-item" aria-hidden="true">Desarrollado por Andrés Jeriel Cruz Reséndiz · Excavator 3000 · 2026</span>
+      </div>
+    </div>
+  </footer>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

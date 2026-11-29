@@ -1,0 +1,8 @@
+# Ignorar archivos del sistema y dependencias temporales
+.DS_Store
+Thumbs.db
+node_modules/
+.env
+.env.*
+*.log
+.vercel/

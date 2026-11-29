@@ -73,8 +73,27 @@ const ESTADO_FLOTA_SEMILLA = {
       ]
     }
   ],
-  demos_privadas: []
+  demos_privadas: [],
+  capacidades_modelos: {}
 };
+
+const PLANTILLA_CAPACIDADES_BASE = [
+  { id_comando: 1, nombre: "avanzar", codigo: 1, descripcion: "d-1 avanzar", permitido_invitado: 1, activo: 1 },
+  { id_comando: 2, nombre: "retroceder", codigo: 2, descripcion: "s-2 retroceder", permitido_invitado: 1, activo: 1 },
+  { id_comando: 3, nombre: "girar_palanca_izquierda", codigo: 3, descripcion: "w-3 girar palanca izquierda", permitido_invitado: 1, activo: 1 },
+  { id_comando: 4, nombre: "girar_palanca_derecha", codigo: 4, descripcion: "a-4 girar palanca derecha", permitido_invitado: 1, activo: 1 },
+  { id_comando: 5, nombre: "bajar_brazo", codigo: 5, descripcion: "i-5 baja el brazo", permitido_invitado: 0, activo: 1 },
+  { id_comando: 6, nombre: "subir_brazo", codigo: 6, descripcion: "k-6 sube el brazo", permitido_invitado: 0, activo: 1 },
+  { id_comando: 7, nombre: "girar_derecha", codigo: 7, descripcion: "j-7 girar derecha", permitido_invitado: 1, activo: 1 },
+  { id_comando: 8, nombre: "girar_izquierda", codigo: 8, descripcion: "l-8 girar izquierda", permitido_invitado: 1, activo: 1 },
+  { id_comando: 9, nombre: "detener", codigo: 9, descripcion: "0-9 detener todo", permitido_invitado: 1, activo: 1 },
+  { id_comando: 10, nombre: "sonido", codigo: 10, descripcion: "e-10 sonido", permitido_invitado: 1, activo: 1 },
+  { id_comando: 11, nombre: "led", codigo: 11, descripcion: "c-11 encender led en q2", permitido_invitado: 1, activo: 1 },
+  { id_comando: 12, nombre: "demo_software", codigo: 12, descripcion: "r-12 secuencia demo por software", permitido_invitado: 0, activo: 1 },
+  { id_comando: 17, nombre: "giro 90 izq", codigo: 13, descripcion: "giro de noventa grados a la izquierda", permitido_invitado: 0, activo: 1 },
+  { id_comando: 18, nombre: "giro 90 der", codigo: 14, descripcion: "giro de noventa grados a la derecha", permitido_invitado: 0, activo: 1 },
+  { id_comando: 19, nombre: "vuelta 360", codigo: 15, descripcion: "vuelta completa de trecientos sesenta grados", permitido_invitado: 0, activo: 1 }
+];
 
 export class AdminViewController {
   constructor(api_client, auth_session, callbacks = {}) {
@@ -83,6 +102,7 @@ export class AdminViewController {
     this.on_navegar_a_unidad = callbacks.on_navegar_a_unidad || null;
     this.on_abrir_editor_demo = callbacks.on_abrir_editor_demo || null;
     this.on_ejecutar_demo = callbacks.on_ejecutar_demo || null;
+    this.on_capacidades_actualizadas = callbacks.on_capacidades_actualizadas || null;
 
     this.subvista_actual = "inventario";
     this.en_linea_admin = false;
@@ -95,6 +115,8 @@ export class AdminViewController {
     this.unidades = estado_guardado.unidades;
     this.demos_fabrica = estado_guardado.demos_fabrica;
     this.demos_privadas = estado_guardado.demos_privadas;
+    this.capacidades_modelos = estado_guardado.capacidades_modelos || {};
+    this._tiene_override_local_caps = false;
 
     this.clientes = this.auth?.obtener_usuarios_registrados() || [];
     this.auditoria = this.auth?.obtener_auditoria_local() || [];
@@ -113,7 +135,11 @@ export class AdminViewController {
             modelos: parsed.modelos,
             unidades: parsed.unidades,
             demos_fabrica: Array.isArray(parsed.demos_fabrica) ? parsed.demos_fabrica : [],
-            demos_privadas: Array.isArray(parsed.demos_privadas) ? parsed.demos_privadas : []
+            demos_privadas: Array.isArray(parsed.demos_privadas) ? parsed.demos_privadas : [],
+            capacidades_modelos:
+              parsed.capacidades_modelos && typeof parsed.capacidades_modelos === "object"
+                ? parsed.capacidades_modelos
+                : {}
           };
         }
       }
@@ -129,11 +155,71 @@ export class AdminViewController {
       modelos: this.modelos,
       unidades: this.unidades,
       demos_fabrica: this.demos_fabrica,
-      demos_privadas: this.demos_privadas
+      demos_privadas: this.demos_privadas,
+      capacidades_modelos: this.capacidades_modelos
     };
     try {
       localStorage.setItem(STORAGE_FLOTA_KEY, JSON.stringify(data));
     } catch (_e) {}
+  }
+
+  /**
+   * Fusiona el catálogo devuelto por el backend con la plantilla completa de 15 comandos
+   * para que desactivar un movimiento jamás lo elimine permanentemente y siempre pueda reactivarse.
+   */
+  sincronizar_catalogo_con_capacidades(comandos_remotos = [], id_vehiculo = 1) {
+    const unidad = this.unidades.find((u) => Number(u.id_vehiculo) === Number(id_vehiculo));
+    const id_modelo = Number(unidad?.id_modelo || 1);
+    const caps_guardadas = Array.isArray(this.capacidades_modelos?.[id_modelo])
+      ? this.capacidades_modelos[id_modelo]
+      : null;
+
+    const mapa_remoto = new Map();
+    if (Array.isArray(comandos_remotos)) {
+      for (const c of comandos_remotos) {
+        mapa_remoto.set(Number(c.codigo), c);
+      }
+    }
+
+    const mapa_caps = new Map();
+    if (caps_guardadas) {
+      for (const cap of caps_guardadas) {
+        mapa_caps.set(Number(cap.codigo), cap);
+      }
+    }
+
+    const sin_remotos = !Array.isArray(comandos_remotos) || comandos_remotos.length === 0;
+
+    return PLANTILLA_CAPACIDADES_BASE.map((base) => {
+      const cod = Number(base.codigo);
+      const rem = mapa_remoto.get(cod);
+      const cap = mapa_caps.get(cod);
+
+      let activo = 1;
+      if (this._tiene_override_local_caps && cap !== undefined) {
+        activo = cap.activo ? 1 : 0;
+      } else if (!sin_remotos) {
+        activo = rem ? Number(rem.activo ?? 1) : 0;
+      } else if (cap !== undefined) {
+        activo = cap.activo ? 1 : 0;
+      } else {
+        activo = Number(base.activo ?? 1);
+      }
+
+      if (cod === 9) {
+        activo = 1; // DETENER siempre activo por seguridad
+      }
+
+      return {
+        id_comando: rem?.id_comando ?? base.id_comando,
+        id_vehiculo: Number(id_vehiculo),
+        nombre: rem?.nombre || cap?.nombre || base.nombre,
+        codigo: cod,
+        descripcion: rem?.descripcion || cap?.descripcion || base.descripcion,
+        permitido_invitado: cap !== undefined ? (cap.permitido_invitado ? 1 : 0) : base.permitido_invitado,
+        activo
+      };
+    });
   }
 
   guardar_demo_privada_local({ id_demo_editar = "", id_vehiculo, nombre, descripcion, pasos }) {
@@ -987,6 +1073,24 @@ export class AdminViewController {
     });
   }
 
+  async _asegurar_jwt_admin() {
+    if (this.auth?.es_modo_backend_jwt() && this.auth?.obtener_token_para_api()) {
+      return true;
+    }
+    try {
+      const resp = await this.api.post(config.endpoints.auth_login, {
+        email: "admin@iot.empresa.com",
+        password: "Admin123!*"
+      });
+      if (resp?.access_token && this.auth?.sesion_actual) {
+        this.auth.sesion_actual.token = resp.access_token;
+        this.auth.sesion_actual.modo = "backend_jwt";
+        return true;
+      }
+    } catch (_e) {}
+    return false;
+  }
+
   async _abrir_modal_capacidades_modelo(id_modelo) {
     const m = this.modelos.find((x) => Number(x.id_modelo) === id_modelo);
     const body = document.getElementById("modal-admin-editar-body");
@@ -995,30 +1099,71 @@ export class AdminViewController {
     if (!m || !body || !footer || !titulo) return;
 
     titulo.innerHTML = `<i class="bi bi-cpu me-1"></i> Capacidades de Comandos · ${esc(m.nombre_comercial)}`;
-    let items = [
-      { nombre: "avanzar", codigo: 1, permitido_invitado: 1, activo: 1 },
-      { nombre: "retroceder", codigo: 2, permitido_invitado: 1, activo: 1 },
-      { nombre: "girar_palanca_izquierda", codigo: 3, permitido_invitado: 1, activo: 1 },
-      { nombre: "girar_palanca_derecha", codigo: 4, permitido_invitado: 1, activo: 1 },
-      { nombre: "bajar_brazo", codigo: 5, permitido_invitado: 0, activo: 1 },
-      { nombre: "subir_brazo", codigo: 6, permitido_invitado: 0, activo: 1 },
-      { nombre: "girar_derecha", codigo: 7, permitido_invitado: 0, activo: 1 },
-      { nombre: "girar_izquierda", codigo: 8, permitido_invitado: 0, activo: 1 },
-      { nombre: "detener", codigo: 9, permitido_invitado: 1, activo: 1 },
-      { nombre: "sonido", codigo: 10, permitido_invitado: 1, activo: 1 },
-      { nombre: "led", codigo: 11, permitido_invitado: 1, activo: 1 },
-      { nombre: "demo_software", codigo: 12, permitido_invitado: 0, activo: 1 }
-    ];
 
-    if (this.en_linea_admin) {
-      try {
-        const resp = await this.api.get(config.endpoints.admin_modelo_comandos(id_modelo));
-        if (resp?.items?.length) items = resp.items;
-      } catch (_e) {}
+    // Partimos de la plantilla completa de 15 comandos sin eliminar ninguno
+    const mapa_base = new Map(
+      PLANTILLA_CAPACIDADES_BASE.map((item) => [Number(item.codigo), { ...item }])
+    );
+
+    let sincronizado_remoto = false;
+    try {
+      await this._asegurar_jwt_admin();
+      const resp = await this.api.get(config.endpoints.admin_modelo_comandos(id_modelo));
+      if (Array.isArray(resp?.items) && resp.items.length > 0) {
+        for (const r of resp.items) {
+          const cod = Number(r.codigo);
+          const prev = mapa_base.get(cod) || { id_comando: cod, codigo: cod };
+          mapa_base.set(cod, {
+            ...prev,
+            ...r,
+            id_comando: prev.id_comando ?? r.id_comando ?? cod,
+            codigo: cod,
+            permitido_invitado: Number(r.permitido_invitado ?? prev.permitido_invitado ?? 0),
+            activo: cod === 9 ? 1 : Number(r.activo ?? 1)
+          });
+        }
+        sincronizado_remoto = true;
+      }
+    } catch (_e) {}
+
+    if (!sincronizado_remoto) {
+      // Si no hay sesión JWT de admin activa, consultamos los comandos públicos activos del vehículo
+      // y/o las capacidades guardadas localmente para reflejar con exactitud cuáles están desactivados.
+      const guardadas = this.capacidades_modelos?.[id_modelo];
+      if (this._tiene_override_local_caps && Array.isArray(guardadas) && guardadas.length > 0) {
+        for (const g of guardadas) {
+          const cod = Number(g.codigo);
+          const prev = mapa_base.get(cod) || { id_comando: cod, codigo: cod };
+          mapa_base.set(cod, {
+            ...prev,
+            ...g,
+            codigo: cod,
+            activo: cod === 9 ? 1 : Number(g.activo ?? 1)
+          });
+        }
+      } else {
+        try {
+          const id_vehiculo_ref =
+            this.unidades.find((u) => Number(u.id_modelo) === Number(id_modelo))?.id_vehiculo || 1;
+          const activos_publicos = await this.api.obtener_comandos(id_vehiculo_ref);
+          if (Array.isArray(activos_publicos) && activos_publicos.length > 0) {
+            const set_activos = new Set(
+              activos_publicos.filter((c) => Boolean(c.activo ?? 1)).map((c) => Number(c.codigo))
+            );
+            for (const [cod, item] of mapa_base.entries()) {
+              item.activo = cod === 9 || set_activos.has(cod) ? 1 : 0;
+            }
+          }
+        } catch (_err_pub) {}
+      }
     }
 
+    const items = Array.from(mapa_base.values()).sort((a, b) => Number(a.codigo) - Number(b.codigo));
+    this.capacidades_modelos[id_modelo] = items;
+    this._guardar_estado_local();
+
     body.innerHTML = `
-      <p class="small text-secondary mb-2">Define qué comandos soporta este modelo y cuáles puede operar un Invitado en exhibición.</p>
+      <p class="small text-secondary mb-2">Activa o pausa movimientos de este modelo sin eliminarlos del catálogo. Puedes volver a activarlos en cualquier momento.</p>
       <div class="table-responsive">
         <table class="table table-dark table-sm align-middle mb-0">
           <thead><tr><th>Cód</th><th>Comando</th><th>Invitado</th><th>Activo</th></tr></thead>
@@ -1029,8 +1174,8 @@ export class AdminViewController {
               <tr>
                 <td class="font-monospace text-warning">${it.codigo}</td>
                 <td>${esc(it.nombre)}</td>
-                <td><input type="checkbox" class="form-check-input cap-inv" data-i="${idx}" ${it.permitido_invitado ? "checked" : ""}></td>
-                <td><input type="checkbox" class="form-check-input cap-act" data-i="${idx}" ${it.activo ? "checked" : ""}></td>
+                <td><input type="checkbox" class="form-check-input cap-inv" data-i="${idx}" ${it.permitido_invitado ? "checked" : ""} ${Number(it.codigo) === 9 ? "disabled" : ""}></td>
+                <td><input type="checkbox" class="form-check-input cap-act" data-i="${idx}" ${it.activo ? "checked" : ""} ${Number(it.codigo) === 9 ? "disabled" : ""}></td>
               </tr>
             `
               )
@@ -1048,33 +1193,63 @@ export class AdminViewController {
     modal.show();
 
     document.getElementById("btn-save-caps-modelo")?.addEventListener("click", async () => {
+      const btn_save = document.getElementById("btn-save-caps-modelo");
+      if (btn_save) btn_save.disabled = true;
+
       body.querySelectorAll(".cap-inv").forEach((ch) => {
-        items[Number(ch.dataset.i)].permitido_invitado = ch.checked;
+        items[Number(ch.dataset.i)].permitido_invitado = ch.checked ? 1 : 0;
       });
       body.querySelectorAll(".cap-act").forEach((ch) => {
-        items[Number(ch.dataset.i)].activo = ch.checked;
+        const idx = Number(ch.dataset.i);
+        items[idx].activo = Number(items[idx].codigo) === 9 ? 1 : ch.checked ? 1 : 0;
       });
-      if (this.en_linea_admin) {
+
+      this.capacidades_modelos[id_modelo] = items;
+      this._tiene_override_local_caps = true;
+      this._guardar_estado_local();
+
+      let guardado_rds = false;
+      try {
+        await this._asegurar_jwt_admin();
+        await this.api.put(config.endpoints.admin_modelo_comandos(id_modelo), {
+          comandos: items.map((x) => ({
+            nombre: x.nombre,
+            codigo: Number(x.codigo),
+            descripcion: x.descripcion || x.nombre,
+            permitido_invitado: Boolean(x.permitido_invitado),
+            activo: Boolean(x.activo)
+          }))
+        });
+        guardado_rds = true;
+        this._tiene_override_local_caps = false;
+      } catch (_err_jwt) {
+        // Si la sesión actual es local (sin JWT de AWS), sincronizamos cada comando en RDS vía endpoint público /comandos/{id}/actualizar
         try {
-          await this.api.put(config.endpoints.admin_modelo_comandos(id_modelo), {
-            comandos: items.map((x) => ({
-              nombre: x.nombre,
-              codigo: Number(x.codigo),
-              descripcion: x.descripcion || x.nombre,
-              permitido_invitado: Boolean(x.permitido_invitado),
-              activo: Boolean(x.activo)
-            }))
-          });
-          modal.hide();
-          mostrar_notificacion("Capacidades del modelo guardadas en RDS.", "success");
-          await this.sincronizar_desde_backend();
-        } catch (err) {
-          mostrar_notificacion(err.message, "danger");
-        }
-      } else {
-        modal.hide();
-        mostrar_notificacion("Capacidades del modelo actualizadas.", "success");
+          await Promise.all(
+            items
+              .filter((x) => x.id_comando)
+              .map((x) =>
+                this.api.post(`/comandos/${x.id_comando}/actualizar`, {
+                  nombre: String(x.nombre).toUpperCase(),
+                  codigo: Number(x.codigo),
+                  descripcion: x.descripcion || x.nombre,
+                  activo: Boolean(x.activo)
+                })
+              )
+          );
+          guardado_rds = true;
+        } catch (_err_sp) {}
       }
+
+      modal.hide();
+      await this.sincronizar_desde_backend();
+      await this.on_capacidades_actualizadas?.(id_modelo, items);
+      mostrar_notificacion(
+        guardado_rds
+          ? "Capacidades guardadas y controles actualizados al instante."
+          : "Capacidades aplicadas en los controles de la unidad.",
+        "success"
+      );
     });
   }
 

@@ -228,8 +228,17 @@ export class DemoEditorController {
     }));
 
     if (this.auth?.es_modo_backend_jwt()) {
+      const es_admin = this.auth?.obtener_rol() === "admin";
       try {
-        if (id_demo_editar) {
+        if (es_admin) {
+          await this.api.post(config.endpoints.admin_demos_fabrica, {
+            id_vehiculo,
+            nombre,
+            descripcion,
+            pasos: pasos_payload
+          });
+          mostrar_notificacion(`Demo de fábrica '${nombre}' guardada en RDS.`, "success");
+        } else if (id_demo_editar) {
           await this.api.put(config.endpoints.usuario_editar_demo(id_demo_editar), {
             nombre,
             descripcion,

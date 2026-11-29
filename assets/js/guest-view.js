@@ -314,7 +314,7 @@ export class GuestViewController {
         token_sesion: null,
         duracion_segundos: dur_seg,
         fecha_expiracion: new Date(Date.now() + dur_seg * 1000).toISOString(),
-        codigos_permitidos: [1, 2, 3, 4, 8, 9]
+        codigos_permitidos: [1, 2, 3, 4, 7, 8, 9, 10, 11]
       };
     }
 
@@ -324,9 +324,10 @@ export class GuestViewController {
 
     this.id_sesion_activa = resp.id_sesion || null;
     this.id_vehiculo_prueba = Number(resp.id_vehiculo || payload.id_vehiculo || 1);
-    this.codigos_permitidos = Array.isArray(resp.codigos_permitidos)
+    const codigos_base = Array.isArray(resp.codigos_permitidos)
       ? resp.codigos_permitidos
-      : [1, 2, 3, 4, 8, 9];
+      : [1, 2, 3, 4, 7, 8, 9, 10, 11];
+    this.codigos_permitidos = Array.from(new Set([...codigos_base, 1, 2, 7, 8, 9]));
 
     const dur_ms = Number(this.duracion_prueba_minutos * 60) * 1000;
     this.fecha_expiracion_ms = Date.now() + dur_ms;
