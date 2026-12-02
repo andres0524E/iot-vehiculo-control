@@ -334,7 +334,7 @@ export class GestosViewController {
     });
 
     document.addEventListener("visibilitychange", () => {
-      if (document.hidden) {
+      if (document.hidden && this.cmd_controller.armado && !this.cmd_controller.modo_local) {
         this.cmd_controller.desarmar_por_fallo("Pestaña del navegador en segundo plano", true);
       }
     });

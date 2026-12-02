@@ -451,7 +451,7 @@ window.addEventListener("keydown", (e) => {
 
 // Desarme automático cuando la página/pestaña se oculta (Punto 168)
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) {
+  if (document.hidden && cmd_controller.armado && !cmd_controller.modo_local) {
     cmd_controller.desarmar_por_fallo("Pestaña oculta (visibilitychange): control desarmado", true);
   }
 });

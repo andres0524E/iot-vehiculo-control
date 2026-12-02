@@ -165,7 +165,11 @@ export class CvCommandController {
   }
 
   async desarmar_por_fallo(motivo = "Fallo de seguridad detectado", intentar_stop_remoto = true) {
-    const requiere_stop = this.movimiento_no_stop_activo || !this.modo_local;
+    const estaba_armado_remoto = this.armado && !this.modo_local;
+    const requiere_stop =
+      estaba_armado_remoto && (this.movimiento_no_stop_activo || this.ultimo_codigo_activo !== 9);
+    const ya_detenido_y_desarmado = !this.armado && !this.movimiento_no_stop_activo;
+
     this.armado = false;
     this._reiniciar_filtros_temporales();
     this.secuencia_peticion += 1;
@@ -175,6 +179,12 @@ export class CvCommandController {
       this.modo_local ? ESTADOS_CONTROL.LOCAL : ESTADOS_CONTROL.DESARMADO,
       motivo
     );
+
+    if (ya_detenido_y_desarmado) {
+      this.ultimo_codigo_activo = 9;
+      this.ultimo_simbolo_confirmado = "PUNO_DETENER";
+      return;
+    }
 
     if (intentar_stop_remoto && requiere_stop && this.api_disponible && !this.bloqueado_por_invitado) {
       await this.ejecutar_detener_prioritario(`${motivo} -> Detener preventivo`, {
@@ -189,6 +199,11 @@ export class CvCommandController {
 
   actualizar(evaluacion_bimanual, ahora_ms = performance.now()) {
     if (!evaluacion_bimanual) return;
+
+    if (!this.armado && !this.modo_local) {
+      this._reiniciar_filtros_temporales();
+      return;
+    }
 
     if (evaluacion_bimanual.es_prioritario && Number(evaluacion_bimanual.codigo) === 9) {
       this._reiniciar_filtros_temporales();
@@ -306,10 +321,6 @@ export class CvCommandController {
       return;
     }
 
-    this.ultimo_simbolo_confirmado = evaluacion.simbolo;
-    this.ultimo_codigo_activo = codigo;
-    this.movimiento_no_stop_activo = codigo !== 9;
-
     if (!this.armado && !this.modo_local) {
       this.on_solicitud_comando?.({
         simbolo: evaluacion.simbolo,
@@ -321,6 +332,10 @@ export class CvCommandController {
       });
       return;
     }
+
+    this.ultimo_simbolo_confirmado = evaluacion.simbolo;
+    this.ultimo_codigo_activo = codigo;
+    this.movimiento_no_stop_activo = codigo !== 9;
 
     if (this.modo_local) {
       this._establecer_estado(

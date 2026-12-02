@@ -170,7 +170,11 @@ export class CommandController {
    * Desarma el control ante fallo de red, cierre de cámara o pérdida de visibilidad de página (Puntos 6.2 y 168).
    */
   async desarmar_por_fallo(motivo = "Fallo de seguridad detectado", intentar_stop_remoto = true) {
-    const requiere_stop = this.movimiento_no_stop_activo || !this.modo_local;
+    const estaba_armado_remoto = this.armado && !this.modo_local;
+    const requiere_stop =
+      estaba_armado_remoto && (this.movimiento_no_stop_activo || this.ultimo_codigo_activo !== 9);
+    const ya_detenido_y_desarmado = !this.armado && !this.movimiento_no_stop_activo;
+
     this.armado = false;
     this._reiniciar_filtros_temporales();
     // Invalidar cualquier respuesta HTTP previa en vuelo
@@ -178,6 +182,12 @@ export class CommandController {
     this.peticion_en_curso = false;
 
     this._establecer_estado(ESTADOS_CONTROL.DESARMADO, `${motivo} (Rearme manual requerido)`);
+
+    if (ya_detenido_y_desarmado) {
+      this.ultimo_codigo_activo = 9;
+      this.ultimo_simbolo_confirmado = "PUNO_DETENER";
+      return;
+    }
 
     if (intentar_stop_remoto && requiere_stop && this.api_disponible) {
       await this.ejecutar_detener_prioritario(`${motivo} -> STOP preventivo`, {
@@ -196,6 +206,11 @@ export class CommandController {
    */
   actualizar(evaluacion_bimanual, ahora_ms = performance.now()) {
     if (!evaluacion_bimanual) return;
+
+    if (!this.armado && !this.modo_local) {
+      this._reiniciar_filtros_temporales();
+      return;
+    }
 
     // 1. Prioridad inmediata: Ambos puños, puño individual o conflicto bimanual -> DETENER sin esperar 250 ms
     if (evaluacion_bimanual.es_prioritario && Number(evaluacion_bimanual.codigo) === 9) {
@@ -320,10 +335,6 @@ export class CommandController {
       return;
     }
 
-    this.ultimo_simbolo_confirmado = evaluacion.simbolo;
-    this.ultimo_codigo_activo = codigo;
-    this.movimiento_no_stop_activo = codigo !== 9;
-
     // Si el sistema está DESARMADO, sólo informamos detección visual sin activar comando
     if (!this.armado && !this.modo_local) {
       this.on_solicitud_comando?.({
@@ -336,6 +347,10 @@ export class CommandController {
       });
       return;
     }
+
+    this.ultimo_simbolo_confirmado = evaluacion.simbolo;
+    this.ultimo_codigo_activo = codigo;
+    this.movimiento_no_stop_activo = codigo !== 9;
 
     // Modo Simulación Local (Puntos 3.2, 5.3, 6.1)
     if (this.modo_local) {
