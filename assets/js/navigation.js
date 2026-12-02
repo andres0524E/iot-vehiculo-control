@@ -8,6 +8,7 @@ export class NavigationController {
     this.tabs = Array.from(document.querySelectorAll("[data-view-target]"));
     this.paneles_control = Array.from(document.querySelectorAll(".view-control"));
     this.paneles_gestos = Array.from(document.querySelectorAll(".view-gestos"));
+    this.paneles_sensor = Array.from(document.querySelectorAll(".view-sensor"));
     this.paneles_monitoreo = Array.from(document.querySelectorAll(".view-monitoreo"));
     this.paneles_administracion = Array.from(document.querySelectorAll(".view-administracion"));
 
@@ -27,6 +28,7 @@ export class NavigationController {
   _leer_vista_desde_hash() {
     const hash = String(window.location.hash || "").toLowerCase();
     if (hash === "#gestos") return "gestos";
+    if (hash === "#sensor" || hash === "#sensores") return "sensor";
     if (hash === "#monitoreo") return "monitoreo";
     if (hash === "#administracion" || hash === "#admin") return "administracion";
     return "control";
@@ -114,6 +116,7 @@ export class NavigationController {
 
     let destino = "control";
     if (vista === "gestos") destino = "gestos";
+    else if (vista === "sensor" || vista === "sensores") destino = "sensor";
     else if (vista === "monitoreo") destino = "monitoreo";
     else if (vista === "administracion") destino = "administracion";
 
@@ -139,6 +142,9 @@ export class NavigationController {
     });
     this.paneles_gestos.forEach((el) => {
       el.hidden = destino !== "gestos";
+    });
+    this.paneles_sensor.forEach((el) => {
+      el.hidden = destino !== "sensor";
     });
     this.paneles_monitoreo.forEach((el) => {
       el.hidden = destino !== "monitoreo";

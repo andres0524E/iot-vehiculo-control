@@ -146,11 +146,11 @@ export class ApiClient {
     return await this._request(config.endpoints.demos(id_vehiculo), { method: "GET", cache: "no-store" });
   }
 
-  async enviar_movimiento(id_comando, id_vehiculo = config.id_vehiculo) {
+  async enviar_movimiento(id_comando, id_vehiculo = config.id_vehiculo, origen = config.origen_control) {
     const payload = {
       id_vehiculo: Number(id_vehiculo),
       id_comando: Number(id_comando),
-      origen: config.origen_control
+      origen: origen || config.origen_control
     };
     return await this._request(config.endpoints.movimientos, {
       method: "POST",

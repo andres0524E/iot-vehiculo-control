@@ -13,6 +13,7 @@ import { AdminViewController } from "./admin-view.js";
 import { DemoEditorController } from "./demo-editor.js";
 import { GuestViewController } from "./guest-view.js";
 import { GestosViewController } from "./cv/gestos-view.js";
+import { SensorViewController } from "./sensors/sensor-view.js";
 import { formatear_fecha_hora, formatear_nombre_comando, resolver_nombre_evento } from "./format-utils.js";
 import { mostrar_notificacion } from "./toast.js";
 
@@ -32,6 +33,11 @@ const cmd_controller = new CommandController(api, ui);
 const demo_controller = new DemoController(api, ui, cmd_controller);
 const monitoring_view = new MonitoringView();
 const gestos_view = new GestosViewController(api, ui, {
+  on_rds_confirmado: (ok, es_error_db = false) => {
+    actualizar_rds_autentico(ok, es_error_db);
+  }
+});
+const sensor_view = new SensorViewController(api, ui, {
   on_rds_confirmado: (ok, es_error_db = false) => {
     actualizar_rds_autentico(ok, es_error_db);
   }
@@ -108,6 +114,9 @@ const navigation = new NavigationController((vista, cambio, vista_previa) => {
   if (vista_previa === "gestos" && vista !== "gestos") {
     gestos_view.al_salir_de_vista();
   }
+  if (vista_previa === "sensor" && vista !== "sensor") {
+    sensor_view.al_salir_de_vista();
+  }
   if (vista === "monitoreo" && cambio) {
     monitoring_sync.sincronizar_todo("cambio_pestana", { silencioso: false });
   } else if (vista === "administracion" && cambio) {
@@ -124,9 +133,11 @@ const ws_client = new WsClient(
     ui.actualizar_indicador_ws(estado, texto);
     monitoring_sync.actualizar_estado_ws(estado);
     gestos_view.establecer_disponibilidad_red({ ws: estado === "online" });
+    sensor_view.establecer_disponibilidad_red({ ws: estado === "online" });
   },
   (payload) => {
     gestos_view.procesar_evento_ws(payload);
+    sensor_view.procesar_evento_ws(payload);
     const ev = payload.evento || "mensaje";
     const f_ws = formatear_fecha_hora(payload.timestamp);
     const ts = f_ws.valido ? f_ws.hora : "";
@@ -261,6 +272,7 @@ const guest_view = new GuestViewController(api, auth_session, cmd_controller, ui
       );
       cmd_controller.establecer_bloqueo_invitado(false);
       gestos_view.establecer_bloqueo_invitado(false);
+      sensor_view.establecer_bloqueo_invitado(false);
       cmd_controller.establecer_filtro_codigos(info.codigos_permitidos || CODIGOS_BASICOS_INVITADO);
       await cambiar_vehiculo_activo(Number(info.id_vehiculo || 1), { forzar: true });
       navigation.cambiar_vista("control");
@@ -268,6 +280,7 @@ const guest_view = new GuestViewController(api, auth_session, cmd_controller, ui
       const es_invitado = auth_session.obtener_rol() === "invitado";
       cmd_controller.establecer_bloqueo_invitado(es_invitado);
       gestos_view.establecer_bloqueo_invitado(es_invitado);
+      sensor_view.establecer_bloqueo_invitado(es_invitado);
       cmd_controller.establecer_filtro_codigos(es_invitado ? CODIGOS_BASICOS_INVITADO : null);
       await cambiar_vehiculo_activo(Number(config.id_vehiculo || 1), { forzar: true });
     }
@@ -384,6 +397,7 @@ function aplicar_rol_en_interfaz() {
     btn_editor?.classList.add("d-none");
     cmd_controller.establecer_bloqueo_invitado(!guest_view.sesion_activa);
     gestos_view.establecer_bloqueo_invitado(!guest_view.sesion_activa);
+    sensor_view.establecer_bloqueo_invitado(!guest_view.sesion_activa);
     cmd_controller.establecer_filtro_codigos(guest_view.codigos_permitidos || CODIGOS_BASICOS_INVITADO);
   } else {
     sec_mis_vehiculos?.classList.remove("d-none");
@@ -393,6 +407,7 @@ function aplicar_rol_en_interfaz() {
     btn_editor?.classList.remove("d-none");
     cmd_controller.establecer_bloqueo_invitado(false);
     gestos_view.establecer_bloqueo_invitado(false);
+    sensor_view.establecer_bloqueo_invitado(false);
     cmd_controller.establecer_filtro_codigos(null);
   }
 
@@ -414,6 +429,7 @@ async function comprobar_conectividad_aws(silencioso = true) {
       ui.actualizar_indicador_api("online", "Disponible");
     }
     gestos_view.establecer_disponibilidad_red({ api: true });
+    sensor_view.establecer_disponibilidad_red({ api: true });
 
     if (salud?.rds_conectada === true) {
       actualizar_rds_autentico(true, false);
@@ -430,6 +446,7 @@ async function comprobar_conectividad_aws(silencioso = true) {
       ui.actualizar_indicador_api("offline", "No disponible");
       ui.actualizar_indicador_rds("neutral", "Sin verificar (API Caída)");
       gestos_view.establecer_disponibilidad_red({ api: false });
+      sensor_view.establecer_disponibilidad_red({ api: false });
     }
   }
 }
@@ -458,6 +475,7 @@ async function cargar_datos_iniciales() {
 
     cmd_controller.configurar_catalogo(comandos);
     gestos_view.configurar_catalogo(comandos);
+    sensor_view.configurar_catalogo(comandos);
     demo_editor.configurar_comandos_unidad(comandos);
     monitoring_sync.establecer_catalogo_demos(demos);
     ui.renderizar_selector_demos(demos);
@@ -699,7 +717,7 @@ window.addEventListener("keydown", (e) => {
   const vista = navigation.obtener_vista_actual();
   if (
     !modal_abierto &&
-    (vista === "control" || vista === "gestos") &&
+    (vista === "control" || vista === "gestos" || vista === "sensor") &&
     e.code === "Space" &&
     tag !== "BUTTON" &&
     tag !== "SELECT" &&
@@ -709,6 +727,8 @@ window.addEventListener("keydown", (e) => {
     e.preventDefault();
     if (vista === "gestos") {
       gestos_view.ejecutar_detener_prioritario("barra espaciadora presionada");
+    } else if (vista === "sensor") {
+      sensor_view.ejecutar_detener_prioritario("barra espaciadora presionada");
     } else {
       cmd_controller.ejecutar_detener_prioritario("barra espaciadora presionada");
     }
@@ -722,6 +742,7 @@ admin_view.iniciar();
 demo_editor.iniciar();
 guest_view.iniciar();
 gestos_view.iniciar();
+sensor_view.iniciar();
 renderizar_directorio_cuentas_login();
 aplicar_rol_en_interfaz();
 

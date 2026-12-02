@@ -25,7 +25,7 @@
       </div>
     </div>
 
-    <!-- Navegación Cuádruple: Control, Gestos, Monitoreo y Administración -->
+    <!-- Navegación Quíntuple: Control, Gestos, Sensor, Monitoreo y Administración -->
     <nav class="app-nav" aria-label="Navegación principal">
       <button id="tab-control" type="button" class="btn nav-tab active" aria-current="page" data-view-target="control">
         <i class="bi bi-joystick" aria-hidden="true"></i>
@@ -34,6 +34,10 @@
       <button id="tab-gestos" type="button" class="btn nav-tab" data-view-target="gestos">
         <i class="bi bi-hand-index-thumb" aria-hidden="true"></i>
         <span>Gestos</span>
+      </button>
+      <button id="tab-sensor" type="button" class="btn nav-tab" data-view-target="sensor">
+        <i class="bi bi-phone-flip" aria-hidden="true"></i>
+        <span>Sensor</span>
       </button>
       <button id="tab-monitoreo" type="button" class="btn nav-tab" data-view-target="monitoreo">
         <i class="bi bi-activity" aria-hidden="true"></i>
@@ -989,6 +993,356 @@
                   </tr>
                 </thead>
                 <tbody id="gesture-legend-tbody">
+                  <tr>
+                    <td colspan="3" class="text-center text-secondary py-2">Cargando movimientos...</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- ================= VISTA SENSOR (GIROSCOPIO Y ACELERÓMETRO) ================= -->
+    <section id="panel-sensor" class="sensor-workspace view-sensor" aria-label="Control sensorial por giroscopio y acelerómetro" hidden>
+
+      <!-- Barra de seguridad y activación de sensores -->
+      <div class="safety-bar" aria-label="Controles de sensores y envío seguro">
+        <div class="safety-bar-left">
+          <button id="sns-btn-toggle-sensors" type="button" class="btn btn-sm btn-warning text-dark fw-bold">
+            <i class="bi bi-broadcast" aria-hidden="true"></i>
+            <span>Activar Sensores</span>
+          </button>
+
+          <button id="sns-btn-calibrate" type="button" class="btn btn-sm" title="Coloca tu teléfono en postura cómoda y pulsa para fijar el centro neutral">
+            <i class="bi bi-crosshair" aria-hidden="true"></i>
+            <span>Calibrar</span>
+          </button>
+
+          <span id="sns-calibration-status-badge" class="badge bg-secondary d-none d-md-inline-block">Sin calibrar</span>
+        </div>
+
+        <div class="safety-bar-toggles">
+          <div class="form-check form-switch mb-0">
+            <input class="form-check-input" type="checkbox" role="switch" id="sns-switch-local-mode" checked>
+            <label class="form-check-label small" for="sns-switch-local-mode" title="Prueba movimientos sin enviar órdenes al servidor AWS">
+              Modo Local
+            </label>
+          </div>
+
+          <div class="form-check form-switch mb-0">
+            <input class="form-check-input" type="checkbox" role="switch" id="sns-switch-arm-send">
+            <label class="form-check-label small" for="sns-switch-arm-send" title="Habilita el envío real POST /movimientos a AWS (inicia desarmado)">
+              Enviar a AWS
+            </label>
+          </div>
+        </div>
+
+        <div class="safety-bar-stop">
+          <button id="sns-btn-emergency-stop" type="button" class="btn stop-priority-btn">
+            <i class="bi bi-octagon-fill" aria-hidden="true"></i>
+            <span>Detener (Espacio)</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Zona Principal: Instrumentación Sensorial (Izq) + LCD y Guía Visual (Der) -->
+      <div class="workspace-grid">
+
+        <!-- Columna Izquierda: Teléfono 3D, Brújula, Burbuja, Lecturas, Botón Mantenido y Simulador -->
+        <div class="plate-box sensor-panel">
+          <div class="plate-head">
+            <span class="plate-title">
+              <i class="bi bi-phone-flip" aria-hidden="true"></i>
+              Horizonte y Brújula Sensorial
+            </span>
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+              <span id="sns-ind-sensors-badge" class="badge bg-secondary">Sensores inactivos</span>
+              <span id="sns-sim-warning-badge" class="badge bg-info text-dark d-none">Simulación local</span>
+              <span id="sns-shake-status-badge" class="badge bg-dark border border-secondary">Sacudida: en espera</span>
+            </div>
+          </div>
+
+          <div id="sns-sensor-stage" class="sensor-stage" data-hud-state="idle">
+            <div id="sns-sensor-hud" class="camera-hud is-hidden" aria-live="polite">
+              <div class="hud-ring-wrap">
+                <svg class="hud-ring-svg" viewBox="0 0 44 44" aria-hidden="true">
+                  <circle class="hud-ring-bg" cx="22" cy="22" r="18"></circle>
+                  <circle id="sns-hud-ring-progress" class="hud-ring-fg" cx="22" cy="22" r="18"></circle>
+                </svg>
+                <i id="sns-hud-action-icon" class="bi bi-phone-flip hud-action-icon" aria-hidden="true"></i>
+              </div>
+              <div class="hud-text-wrap">
+                <strong id="sns-hud-action-title" class="hud-action-title">Neutral</strong>
+                <span id="sns-hud-action-sub" class="hud-action-sub">Listo</span>
+              </div>
+              <span class="hud-check-badge" aria-hidden="true">
+                <i class="bi bi-check-lg"></i>
+              </span>
+            </div>
+
+            <div class="visual-gauges-grid">
+              <div class="gauge-box">
+                <span class="gauge-label">Teléfono (Beta / Gamma)</span>
+                <div class="phone-scene" aria-hidden="true">
+                  <div id="sns-phone-3d" class="phone-3d">
+                    <div class="phone-screen">
+                      <span class="phone-notch"></span>
+                      <i id="sns-phone-dir-arrow" class="bi bi-record-circle phone-dir-arrow"></i>
+                      <span id="sns-phone-pitch-tag" class="phone-tag font-monospace">0° / 0°</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="gauge-box">
+                <span class="gauge-label">Brújula Relativa (Alpha)</span>
+                <div class="compass-dial" aria-hidden="true">
+                  <div class="compass-deadzone"></div>
+                  <span class="compass-mark compass-n">0°</span>
+                  <span class="compass-mark compass-e">+90°</span>
+                  <span class="compass-mark compass-w">-90°</span>
+                  <div id="sns-compass-needle" class="compass-needle"></div>
+                  <div class="compass-center"></div>
+                </div>
+                <span id="sns-compass-rel-text" class="gauge-readout font-monospace">0.0°</span>
+              </div>
+
+              <div class="gauge-box">
+                <span class="gauge-label">Inclinación / Neutral (±10°)</span>
+                <div class="bubble-pad" aria-hidden="true">
+                  <div class="bubble-cross-h"></div>
+                  <div class="bubble-cross-v"></div>
+                  <div class="bubble-deadzone"></div>
+                  <div id="sns-bubble-dot" class="bubble-dot"></div>
+                </div>
+                <span id="sns-neutral-state-text" class="gauge-readout">En neutral</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="readings-grid mt-2">
+            <div class="reading-card reading-ori">
+              <div class="d-flex justify-content-between align-items-center mb-1">
+                <span class="fw-bold small text-warning">
+                  <i class="bi bi-compass-fill" aria-hidden="true"></i> Orientación (°)
+                </span>
+                <span id="sns-ori-screen-angle" class="badge bg-dark border border-secondary font-monospace">0°</span>
+              </div>
+              <div class="reading-metrics font-monospace">
+                <div><small>Alpha Z:</small> <strong id="sns-val-alpha">0.0°</strong> <span id="sns-rel-alpha" class="text-warning">(Δ 0.0°)</span></div>
+                <div><small>Beta X:</small> <strong id="sns-val-beta">0.0°</strong> <span id="sns-rel-beta" class="text-warning">(Δ 0.0°)</span></div>
+                <div><small>Gamma Y:</small> <strong id="sns-val-gamma">0.0°</strong> <span id="sns-rel-gamma" class="text-warning">(Δ 0.0°)</span></div>
+              </div>
+            </div>
+
+            <div class="reading-card reading-acc">
+              <div class="d-flex justify-content-between align-items-center mb-1">
+                <span class="fw-bold small text-info">
+                  <i class="bi bi-speedometer2" aria-hidden="true"></i> Aceleración (m/s²)
+                </span>
+                <span id="sns-acc-source-badge" class="badge bg-secondary">Sin lectura</span>
+              </div>
+              <div class="reading-metrics font-monospace">
+                <div><small>X / Y / Z:</small> <strong id="sns-val-acc-xyz">0.0 / 0.0 / 0.0</strong></div>
+                <div><small>Vertical mundo:</small> <strong id="sns-val-acc-vert" class="text-info">0.00 m/s²</strong></div>
+                <div><small>Con gravedad:</small> <span id="sns-val-acc-g" class="text-secondary">0.0 / 0.0 / 9.8</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="hold-enable-wrap mt-2">
+            <button id="sns-btn-hold-enable" type="button" class="btn hold-enable-btn" aria-pressed="false">
+              <i id="sns-hold-enable-icon" class="bi bi-hand-index-thumb-fill" aria-hidden="true"></i>
+              <div class="hold-enable-text">
+                <strong id="sns-hold-enable-title">Mantener presionado para mover</strong>
+                <small id="sns-hold-enable-sub">Al soltar se detiene de inmediato por seguridad</small>
+              </div>
+            </button>
+          </div>
+
+          <div class="tactile-plate mt-2">
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-1 mb-1">
+              <span class="small fw-bold text-warning">
+                <i class="bi bi-grid-3x3-gap" aria-hidden="true"></i> Controles táctiles del vehículo
+              </span>
+              <span id="sns-fallback-arm-note" class="small text-secondary">Mecanismos auxiliares</span>
+            </div>
+            <div class="tactile-grid">
+              <button type="button" class="btn btn-sm tactile-btn" data-sns-tactile-code="11">
+                <i class="bi bi-lightbulb-fill" aria-hidden="true"></i> Luz LED
+              </button>
+              <button type="button" class="btn btn-sm tactile-btn" data-sns-tactile-code="10">
+                <i class="bi bi-volume-up-fill" aria-hidden="true"></i> Sonido
+              </button>
+              <button type="button" class="btn btn-sm tactile-btn" data-sns-tactile-code="13">
+                <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> Giro 90° izq.
+              </button>
+              <button type="button" class="btn btn-sm tactile-btn" data-sns-tactile-code="14">
+                <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Giro 90° der.
+              </button>
+              <button type="button" class="btn btn-sm tactile-btn" data-sns-tactile-code="15">
+                <i class="bi bi-arrow-repeat" aria-hidden="true"></i> Vuelta 360°
+              </button>
+              <button type="button" class="btn btn-sm tactile-btn sns-tactile-arm-btn" data-sns-tactile-code="6">
+                <i class="bi bi-chevron-double-up" aria-hidden="true"></i> Subir brazo
+              </button>
+              <button type="button" class="btn btn-sm tactile-btn sns-tactile-arm-btn" data-sns-tactile-code="5">
+                <i class="bi bi-chevron-double-down" aria-hidden="true"></i> Bajar brazo
+              </button>
+            </div>
+          </div>
+
+          <details class="lab-drawer mt-2">
+            <summary class="lab-drawer-summary">
+              <span><i class="bi bi-sliders me-1 text-warning" aria-hidden="true"></i> Simulador de escritorio, umbrales y bitácora</span>
+              <span class="small text-secondary">Solo local · Pruebas</span>
+            </summary>
+            <div class="lab-drawer-body">
+              <div class="alert alert-dark border-info py-1 px-2 small mb-2">
+                <i class="bi bi-pc-display text-info me-1" aria-hidden="true"></i>
+                <strong>Simulación de escritorio (solo modo local):</strong> usa los deslizadores o botones para probar ejes, cruces 359°/0° y sacudidas sin teléfono.
+              </div>
+
+              <div class="row g-2 mb-2">
+                <div class="col-12 col-sm-4">
+                  <label for="sns-sim-alpha" class="small text-light d-flex justify-content-between">
+                    <span>Alpha (Z):</span><strong id="sns-sim-alpha-val" class="font-monospace text-warning">0°</strong>
+                  </label>
+                  <input id="sns-sim-alpha" type="range" min="0" max="359" value="0" class="form-range">
+                </div>
+                <div class="col-12 col-sm-4">
+                  <label for="sns-sim-beta" class="small text-light d-flex justify-content-between">
+                    <span>Beta (X):</span><strong id="sns-sim-beta-val" class="font-monospace text-warning">35°</strong>
+                  </label>
+                  <input id="sns-sim-beta" type="range" min="-60" max="120" value="35" class="form-range">
+                </div>
+                <div class="col-12 col-sm-4">
+                  <label for="sns-sim-gamma" class="small text-light d-flex justify-content-between">
+                    <span>Gamma (Y):</span><strong id="sns-sim-gamma-val" class="font-monospace text-warning">0°</strong>
+                  </label>
+                  <input id="sns-sim-gamma" type="range" min="-60" max="60" value="0" class="form-range">
+                </div>
+              </div>
+
+              <div class="d-flex flex-wrap align-items-center gap-2 mb-2 pb-2 border-bottom border-secondary">
+                <div class="form-check form-switch mb-0">
+                  <input class="form-check-input" type="checkbox" role="switch" id="sns-sim-hold-lock">
+                  <label class="form-check-label small text-light" for="sns-sim-hold-lock">Simular botón mantenido</label>
+                </div>
+                <button type="button" class="btn btn-sm btn-outline-light" data-sns-sim-preset="NEUTRAL">Neutral</button>
+                <button type="button" class="btn btn-sm btn-outline-warning" data-sns-sim-preset="AVANZAR">Avanzar</button>
+                <button type="button" class="btn btn-sm btn-outline-warning" data-sns-sim-preset="RETROCEDER">Retroceder</button>
+                <button type="button" class="btn btn-sm btn-outline-warning" data-sns-sim-preset="GIRO_IZQ">Giro izq.</button>
+                <button type="button" class="btn btn-sm btn-outline-warning" data-sns-sim-preset="GIRO_DER">Giro der.</button>
+                <button type="button" class="btn btn-sm btn-outline-info" data-sns-sim-preset="CABINA_IZQ">Cabina izq.</button>
+                <button type="button" class="btn btn-sm btn-outline-info" data-sns-sim-preset="CABINA_DER">Cabina der.</button>
+                <button type="button" class="btn btn-sm btn-outline-info" data-sns-sim-preset="SACUDIDA_ARRIBA">Sacudida arriba</button>
+                <button type="button" class="btn btn-sm btn-outline-info" data-sns-sim-preset="SACUDIDA_ABAJO">Sacudida abajo</button>
+                <button type="button" class="btn btn-sm btn-outline-danger" data-sns-sim-preset="CONFLICTO">Conflicto ejes</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-sns-sim-preset="NULL">Datos null</button>
+              </div>
+
+              <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2 pb-2 border-bottom border-secondary">
+                <div class="d-flex align-items-center gap-1">
+                  <label for="sns-cfg-zm-orugas" class="small text-light mb-0">ZM Orugas (°):</label>
+                  <input id="sns-cfg-zm-orugas" type="number" min="4" max="25" value="10" class="form-control form-control-sm time-input">
+                </div>
+                <div class="d-flex align-items-center gap-1">
+                  <label for="sns-cfg-zm-cabina" class="small text-light mb-0">ZM Cabina (°):</label>
+                  <input id="sns-cfg-zm-cabina" type="number" min="6" max="35" value="15" class="form-control form-control-sm time-input">
+                </div>
+                <div class="d-flex align-items-center gap-1">
+                  <label for="sns-cfg-confirm-ms" class="small text-light mb-0">Estabilidad (ms):</label>
+                  <input id="sns-cfg-confirm-ms" type="number" min="100" max="1000" step="25" value="250" class="form-control form-control-sm time-input">
+                </div>
+                <div class="d-flex align-items-center gap-1">
+                  <label for="sns-cfg-shake-ms2" class="small text-light mb-0">Sacudida (m/s²):</label>
+                  <input id="sns-cfg-shake-ms2" type="number" min="2" max="15" step="0.5" value="5.0" class="form-control form-control-sm time-input">
+                </div>
+                <div class="form-check form-switch mb-0">
+                  <input class="form-check-input" type="checkbox" role="switch" id="sns-cfg-inv-pitch">
+                  <label class="form-check-label small text-light" for="sns-cfg-inv-pitch">Inv. inclinación</label>
+                </div>
+                <div class="form-check form-switch mb-0">
+                  <input class="form-check-input" type="checkbox" role="switch" id="sns-cfg-inv-yaw">
+                  <label class="form-check-label small text-light" for="sns-cfg-inv-yaw">Inv. cabina</label>
+                </div>
+              </div>
+
+              <div class="d-flex justify-content-between align-items-center mb-1">
+                <span class="small fw-bold text-warning"><i class="bi bi-terminal me-1" aria-hidden="true"></i> Registro con hora</span>
+                <button id="sns-btn-clear-console" type="button" class="btn btn-sm btn-outline-secondary py-0 px-2">Limpiar</button>
+              </div>
+              <div id="sns-console-log" class="console-log" role="log" aria-live="polite"></div>
+            </div>
+          </details>
+        </div>
+
+        <!-- Columna Derecha: Pantalla LCD de 4 Etapas + Guía Ilustrada Sensorial -->
+        <div class="telemetry-column">
+          <div class="lcd-panel">
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-1 mb-2 pb-1 border-bottom border-dark">
+              <div class="d-flex align-items-center gap-2">
+                <span class="fw-bold small text-uppercase">Estado:</span>
+                <span id="sns-sys-state-badge" class="badge bg-info text-dark">LOCAL</span>
+              </div>
+              <span id="sns-sys-state-detail" class="small fw-semibold">Iniciado en modo prueba local</span>
+            </div>
+
+            <div class="pipeline-grid">
+              <div class="pipeline-box">
+                <div class="d-flex justify-content-between align-items-center">
+                  <span class="pipeline-label">Gesto sensorial</span>
+                  <span id="sns-gesture-stability-pct" class="pipeline-label">0%</span>
+                </div>
+                <strong id="sns-stage-gesture-name" class="pipeline-value">Neutral</strong>
+                <div class="progress stability-progress my-1" role="progressbar" aria-label="Confirmación del gesto sensorial" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">
+                  <div id="sns-gesture-stability-bar" class="progress-bar bg-dark" style="width: 0%"></div>
+                </div>
+                <small id="sns-stage-gesture-meta" class="pipeline-meta">Activa sensores y calibra</small>
+              </div>
+
+              <div class="pipeline-box">
+                <span class="pipeline-label">Orden solicitada</span>
+                <strong id="sns-stage-req-cmd" class="pipeline-value">Detener</strong>
+                <small id="sns-stage-req-meta" class="pipeline-meta">En espera</small>
+              </div>
+
+              <div class="pipeline-box">
+                <span class="pipeline-label">Respuesta del servidor</span>
+                <strong id="sns-stage-http-status" class="pipeline-value">En espera</strong>
+                <small id="sns-stage-http-meta" class="pipeline-meta">Sin envío activo</small>
+              </div>
+
+              <div class="pipeline-box">
+                <span class="pipeline-label">Último evento WSS</span>
+                <strong id="sns-stage-wss-event" class="pipeline-value">Detener</strong>
+                <small id="sns-stage-wss-meta" class="pipeline-meta">Conectando...</small>
+              </div>
+            </div>
+          </div>
+
+          <div class="plate-box legend-plate">
+            <div class="plate-head">
+              <span class="plate-title">
+                <i class="bi bi-phone-vibrate" aria-hidden="true"></i>
+                Guía de Movimientos Sensoriales
+              </span>
+              <span class="small text-secondary">Mantén botón para mover</span>
+            </div>
+            <div class="table-responsive legend-table-wrap">
+              <table class="table table-dark table-sm align-middle mb-0">
+                <thead>
+                  <tr>
+                    <th class="text-center" style="width: 58px;">Gesto</th>
+                    <th>Movimiento del teléfono</th>
+                    <th class="text-end" style="width: 105px;">Eje / Sensor</th>
+                  </tr>
+                </thead>
+                <tbody id="sns-sensor-legend-tbody">
                   <tr>
                     <td colspan="3" class="text-center text-secondary py-2">Cargando movimientos...</td>
                   </tr>
