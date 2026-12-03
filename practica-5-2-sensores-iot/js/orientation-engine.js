@@ -3,13 +3,22 @@
  *
  * Responsabilidad única (Puntos 5.1–5.4, 9.1 y 11.1):
  * - Cero dependencias del DOM, Canvas, Fetch, WebSocket o listeners de navegador.
- * - Normaliza orientación de pantalla (portrait/landscape), calcula diferencias relativas
- *   con normalización circular en Alpha (-180°..180°), aplica filtro pasa-bajas EMA,
- *   zona muerta, histéresis y detección de conflictos entre ejes.
+ * - Usa matriz de rotación 3D (Z-X'-Y'' según W3C DeviceOrientationEvent) proyectada al marco visual
+ *   de pantalla y alineada con el vector de gravedad, eliminando el bloqueo gimbal y la deriva
+ *   lateral cuando el teléfono se sostiene vertical (~80°–95°).
+ * - Normaliza diferencias relativas (alpha circular -180°..180°), aplica filtro EMA, zona muerta,
+ *   histéresis y detección de conflictos entre ejes.
  */
+
+const DEG_TO_RAD = Math.PI / 180;
+const RAD_TO_DEG = 180 / Math.PI;
 
 export function es_numero_finito(val) {
   return val !== null && val !== undefined && typeof val !== "boolean" && Number.isFinite(Number(val));
+}
+
+function clamp(val, min, max) {
+  return Math.max(min, Math.min(max, val));
 }
 
 /**
@@ -47,6 +56,89 @@ export function normalizar_orientacion_pantalla(beta_deg, gamma_deg, screen_angl
 }
 
 /**
+ * Construye la matriz 3x3 de rotación Mundo <- Pantalla Visual (R = Rz(alpha) * Rx(beta) * Ry(gamma) * Rz(-screen_angle)).
+ * La fila 2 corresponde al vector unitario World-Up expresado en coordenadas de pantalla.
+ */
+function construir_matriz_pantalla(alpha_deg, beta_deg, gamma_deg, screen_angle = 0) {
+  const a = (Number(alpha_deg) || 0) * DEG_TO_RAD;
+  const b = (Number(beta_deg) || 0) * DEG_TO_RAD;
+  const g = (Number(gamma_deg) || 0) * DEG_TO_RAD;
+  const s = -((((Number(screen_angle) || 0) % 360) + 360) % 360) * DEG_TO_RAD;
+
+  const ca = Math.cos(a);
+  const sa = Math.sin(a);
+  const cb = Math.cos(b);
+  const sb = Math.sin(b);
+  const cg = Math.cos(g);
+  const sg = Math.sin(g);
+
+  // R = Rz(a) * Rx(b) * Ry(g)
+  const r00 = ca * cg - sa * sb * sg;
+  const r01 = -sa * cb;
+  const r02 = ca * sg + sa * sb * cg;
+
+  const r10 = sa * cg + ca * sb * sg;
+  const r11 = ca * cb;
+  const r12 = sa * sg - ca * sb * cg;
+
+  const r20 = -cb * sg;
+  const r21 = sb;
+  const r22 = cb * cg;
+
+  const cs = Math.cos(s);
+  const ss = Math.sin(s);
+
+  return [
+    [r00 * cs + r01 * ss, -r00 * ss + r01 * cs, r02],
+    [r10 * cs + r11 * ss, -r10 * ss + r11 * cs, r12],
+    [r20 * cs + r21 * ss, -r20 * ss + r21 * cs, r22]
+  ];
+}
+
+/**
+ * Extrae inclinación sagital (pitch_g), inclinación lateral respecto a la gravedad (lateral_g)
+ * y el vector horizontal hacia adelante en coordenadas de pantalla.
+ */
+function extraer_ejes_gravedad(R_s) {
+  const ux = R_s[2][0];
+  const uy = R_s[2][1];
+  const uz = R_s[2][2];
+
+  const pitch_g = Math.atan2(uy, uz) * RAD_TO_DEG;
+  const lateral_g = -Math.asin(clamp(ux, -1, 1)) * RAD_TO_DEG;
+
+  const mag_yz = Math.hypot(uz, uy);
+  const d_fwd =
+    mag_yz >= 0.05
+      ? { x: 0, y: uz / mag_yz, z: -uy / mag_yz }
+      : { x: 0, y: 0, z: -1 };
+
+  return { pitch_g, lateral_g, d_fwd };
+}
+
+/**
+ * Proyecta el vector horizontal calibrado `d_fwd` al plano horizontal del mundo para medir giro de cabina (Alpha).
+ */
+function calcular_rumbo_horizontal(R_s, d_fwd) {
+  const fx = R_s[0][0] * d_fwd.x + R_s[0][1] * d_fwd.y + R_s[0][2] * d_fwd.z;
+  const fy = R_s[1][0] * d_fwd.x + R_s[1][1] * d_fwd.y + R_s[1][2] * d_fwd.z;
+  if (Math.hypot(fx, fy) < 0.15) return null;
+  return Math.atan2(-fx, fy) * RAD_TO_DEG;
+}
+
+function construir_referencia_calibracion(alpha_deg, beta_deg, gamma_deg, screen_angle = 0) {
+  const R_cal = construir_matriz_pantalla(alpha_deg, beta_deg, gamma_deg, screen_angle);
+  const ejes = extraer_ejes_gravedad(R_cal);
+  const heading_deg = calcular_rumbo_horizontal(R_cal, ejes.d_fwd);
+  return {
+    pitch_g: ejes.pitch_g,
+    lateral_g: ejes.lateral_g,
+    d_fwd: ejes.d_fwd,
+    heading_deg
+  };
+}
+
+/**
  * Captura la postura cómoda del usuario como referencia neutral (cero relativo).
  */
 export function capturar_calibracion_neutral(muestra) {
@@ -66,13 +158,20 @@ export function capturar_calibracion_neutral(muestra) {
     };
   }
 
+  const alpha = Number(Number(muestra.alpha).toFixed(2));
+  const beta = Number(Number(muestra.beta).toFixed(2));
+  const gamma = Number(Number(muestra.gamma).toFixed(2));
+  const screen_angle = Number(muestra.screen_angle) || 0;
+  const ref_3d = construir_referencia_calibracion(alpha, beta, gamma, screen_angle);
+
   return {
     calibrado: true,
-    alpha: Number(Number(muestra.alpha).toFixed(2)),
-    beta: Number(Number(muestra.beta).toFixed(2)),
-    gamma: Number(Number(muestra.gamma).toFixed(2)),
-    screen_angle: Number(muestra.screen_angle) || 0,
-    timestamp_ms: Number(muestra.timestamp_ms) || 0
+    alpha,
+    beta,
+    gamma,
+    screen_angle,
+    timestamp_ms: Number(muestra.timestamp_ms) || 0,
+    ...ref_3d
   };
 }
 
@@ -178,27 +277,34 @@ export function evaluar_orientacion(
     };
   }
 
+  const screen_angle = Number(muestra.screen_angle) || 0;
   const cal = calibracion?.calibrado
     ? calibracion
-    : { alpha: 0, beta: 0, gamma: 0, screen_angle: muestra.screen_angle || 0 };
+    : { alpha: 0, beta: 0, gamma: 0, screen_angle };
 
-  const ori_norm = normalizar_orientacion_pantalla(
-    muestra.beta,
-    muestra.gamma,
-    muestra.screen_angle ?? 0
-  );
-  const cal_norm = normalizar_orientacion_pantalla(
-    cal.beta,
-    cal.gamma,
-    cal.screen_angle ?? muestra.screen_angle ?? 0
-  );
+  const cal_ref =
+    cal.d_fwd && es_numero_finito(cal.pitch_g) && es_numero_finito(cal.lateral_g)
+      ? cal
+      : construir_referencia_calibracion(
+          cal.alpha,
+          cal.beta,
+          cal.gamma,
+          cal.screen_angle ?? screen_angle
+        );
+
+  const R_curr = construir_matriz_pantalla(muestra.alpha, muestra.beta, muestra.gamma, screen_angle);
+  const ejes_curr = extraer_ejes_gravedad(R_curr);
+  const rumbo_curr = calcular_rumbo_horizontal(R_curr, cal_ref.d_fwd);
 
   const signo_inc = cfg_ori.invertir_inclinacion ? -1 : 1;
   const signo_cab = cfg_ori.invertir_cabina ? -1 : 1;
 
-  const raw_delta_alpha = diferencia_angular_circular(muestra.alpha, cal.alpha) * signo_cab;
-  const raw_delta_beta = (ori_norm.beta - cal_norm.beta) * signo_inc;
-  const raw_delta_gamma = (ori_norm.gamma - cal_norm.gamma) * signo_inc;
+  const raw_delta_alpha =
+    rumbo_curr !== null && cal_ref.heading_deg !== null
+      ? diferencia_angular_circular(rumbo_curr, cal_ref.heading_deg) * signo_cab
+      : estado_previo?.filtrado?.delta_alpha ?? 0;
+  const raw_delta_beta = diferencia_angular_circular(ejes_curr.pitch_g, cal_ref.pitch_g) * signo_inc;
+  const raw_delta_gamma = (ejes_curr.lateral_g - cal_ref.lateral_g) * signo_inc;
 
   // Filtro pasa-bajas EMA para atenuar vibración de mano sin amortiguar una primera muestra válida
   const ema_a = Math.max(0.05, Math.min(1, Number(cfg_ori.filtro_ema_alpha) || 0.35));

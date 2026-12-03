@@ -167,10 +167,10 @@ export class SensorUiManager {
   actualizar_estado_calibracion(calibracion) {
     if (!this.calibration_badge) return;
     if (calibracion?.calibrado) {
-      this.calibration_badge.className = "badge bg-success d-none d-md-inline-block";
-      this.calibration_badge.textContent = `Calibrado (B ${calibracion.beta}° · G ${calibracion.gamma}°)`;
+      this.calibration_badge.className = "badge bg-success";
+      this.calibration_badge.textContent = "Calibrado";
     } else {
-      this.calibration_badge.className = "badge bg-secondary d-none d-md-inline-block";
+      this.calibration_badge.className = "badge bg-secondary";
       this.calibration_badge.textContent = "Sin calibrar";
     }
   }

@@ -293,6 +293,78 @@ test("12. Margen anti-rebote (cooldown 450 ms, anti-parpadeo neutral 160 ms) y a
   return `Enviados=[${enviados.join(",")}]`;
 });
 
+test("13. Postura vertical (iPhone ~86°) sin bloqueo gimbal ni deriva lateral en giro o inclinación", () => {
+  const cal_vert = capturar_calibracion_neutral({
+    alpha: 120,
+    beta: 86,
+    gamma: 0,
+    screen_angle: 0,
+    timestamp_ms: 1000
+  });
+
+  // Ruido gimbal de Euler estando vertical (alpha y gamma oscilan +-25° en sentidos opuestos) -> debe permanecer NEUTRAL
+  const ruido_gamma = evaluar_orientacion(
+    { alpha: 95, beta: 86, gamma: 25, screen_angle: 0, timestamp_ms: 1100 },
+    cal_vert,
+    ori_cfg,
+    null,
+    1100
+  );
+  assert.equal(ruido_gamma.simbolo, "NEUTRAL");
+  assert.equal(ruido_gamma.codigo, 9);
+  assert.ok(Math.abs(ruido_gamma.metricas.delta_gamma) < 4);
+
+  // Inclinación hacia atrás cruzando los 90° (salto gimbal real de iOS/Android: alpha+180, gamma=180)
+  const atras_gimbal = evaluar_orientacion(
+    { alpha: 300, beta: 74, gamma: 180, screen_angle: 0, timestamp_ms: 1200 },
+    cal_vert,
+    ori_cfg,
+    null,
+    1200
+  );
+  assert.equal(atras_gimbal.simbolo, "INCLINAR_ATRAS");
+  assert.equal(atras_gimbal.codigo, 2);
+  assert.ok(Math.abs(atras_gimbal.metricas.delta_gamma) < 2);
+  assert.ok(Math.abs(atras_gimbal.metricas.delta_alpha) < 2);
+
+  // Inclinación hacia delante desde postura vertical
+  const adelante_vert = evaluar_orientacion(
+    { alpha: 120, beta: 64, gamma: 0, screen_angle: 0, timestamp_ms: 1300 },
+    cal_vert,
+    ori_cfg,
+    null,
+    1300
+  );
+  assert.equal(adelante_vert.simbolo, "INCLINAR_ADELANTE");
+  assert.equal(adelante_vert.codigo, 1);
+
+  // Giro lateral tipo volante 25° a la derecha estando vertical (euler acoplado en iOS)
+  const der_vert = evaluar_orientacion(
+    { alpha: 38.5, beta: 64.7, gamma: 80.6, screen_angle: 0, timestamp_ms: 1400 },
+    cal_vert,
+    ori_cfg,
+    null,
+    1400
+  );
+  assert.equal(der_vert.simbolo, "INCLINAR_DERECHA");
+  assert.equal(der_vert.codigo, 7);
+  assert.ok(Math.abs(der_vert.metricas.delta_beta) < 2);
+
+  // Giro de cabina horizontal (+28°) estando vertical
+  const cab_vert = evaluar_orientacion(
+    { alpha: 148, beta: 86, gamma: 0, screen_angle: 0, timestamp_ms: 1500 },
+    cal_vert,
+    ori_cfg,
+    null,
+    1500
+  );
+  assert.equal(cab_vert.simbolo, "ROTAR_CABINA_IZQ");
+  assert.equal(cab_vert.codigo, 3);
+  assert.ok(Math.abs(cab_vert.metricas.delta_gamma) < 2);
+
+  return `RuidoGamma=${ruido_gamma.metricas.delta_gamma}°, AtrasGimbal=${atras_gimbal.metricas.delta_beta}°, DerVert=${der_vert.metricas.delta_gamma}°`;
+});
+
 for (const t of tests_pendientes) {
   if (await runTest(t.nombre, t.fn)) aprobadas += 1;
 }

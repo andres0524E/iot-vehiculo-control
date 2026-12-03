@@ -10,6 +10,7 @@ import { ApiClient, crear_adaptador_comandos_rest } from "./api-client.js";
 import { WsClient } from "./ws-client.js";
 import { SensorManager } from "./sensor-manager.js";
 import {
+  es_numero_finito,
   capturar_calibracion_neutral,
   evaluar_orientacion
 } from "./orientation-engine.js";
@@ -26,6 +27,7 @@ let rds_confirmado = false;
 let fallos_consecutivos_api = 0;
 
 let calibracion_actual = null;
+let muestras_para_autocal = 0;
 let estado_orientacion_previo = null;
 let estado_sacudida_previo = null;
 let ultima_muestra_orientacion = { alpha: 0, beta: 35, gamma: 0, screen_angle: 0, timestamp_ms: 0 };
@@ -131,15 +133,26 @@ function procesar_orientacion(muestra) {
   ultima_muestra_orientacion = muestra;
   const ahora = muestra.timestamp_ms || performance.now();
 
-  if (!calibracion_actual?.calibrado && !sensor_manager.modo_simulacion && sensor_manager.activos) {
-    const cal = capturar_calibracion_neutral({ ...muestra, timestamp_ms: ahora });
-    if (cal.calibrado) {
-      calibracion_actual = cal;
-      ui.actualizar_estado_calibracion(cal);
-      ui.registrar_consola(
-        "SENS",
-        "Calibración neutral inicial automática capturada (puedes recalibrar con el botón Calibrar)"
-      );
+  if (
+    !calibracion_actual?.calibrado &&
+    !sensor_manager.modo_simulacion &&
+    sensor_manager.activos &&
+    es_numero_finito(muestra?.alpha) &&
+    es_numero_finito(muestra?.beta) &&
+    es_numero_finito(muestra?.gamma)
+  ) {
+    muestras_para_autocal += 1;
+    if (muestras_para_autocal >= 6) {
+      const cal = capturar_calibracion_neutral({ ...muestra, timestamp_ms: ahora });
+      if (cal.calibrado) {
+        calibracion_actual = cal;
+        estado_orientacion_previo = null;
+        ui.actualizar_estado_calibracion(cal);
+        ui.registrar_consola(
+          "SENS",
+          "Calibración neutral inicial capturada (sostén el teléfono recto y pulsa Calibrar si cambias de postura)"
+        );
+      }
     }
   }
 
@@ -253,12 +266,20 @@ async function cargar_datos_iniciales() {
 document.getElementById("btn-toggle-sensors")?.addEventListener("click", async () => {
   if (sensor_manager.activos) {
     sensor_manager.desactivar("Sensores desactivados");
+    calibracion_actual = null;
+    muestras_para_autocal = 0;
+    estado_orientacion_previo = null;
+    ui.actualizar_estado_calibracion(null);
     ui.actualizar_boton_sensores(false);
     await cmd_controller.desarmar_por_fallo("Sensores desactivados por el usuario", true);
     return;
   }
 
   try {
+    calibracion_actual = null;
+    muestras_para_autocal = 0;
+    estado_orientacion_previo = null;
+    ui.actualizar_estado_calibracion(null);
     await sensor_manager.activar();
     ui.actualizar_boton_sensores(true);
   } catch (error) {

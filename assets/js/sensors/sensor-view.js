@@ -4,6 +4,7 @@
 import { sensor_config as config } from "./sensor-config.js";
 import { SensorManager } from "./sensor-manager.js";
 import {
+  es_numero_finito,
   capturar_calibracion_neutral,
   evaluar_orientacion
 } from "./orientation-engine.js";
@@ -20,6 +21,7 @@ export class SensorViewController {
 
     this.sns_ui = new SensorUiManager();
     this.calibracion_actual = null;
+    this.muestras_para_autocal = 0;
     this.estado_orientacion_previo = null;
     this.estado_sacudida_previo = null;
     this.ultima_muestra_orientacion = { alpha: 0, beta: 35, gamma: 0, screen_angle: 0, timestamp_ms: 0 };
@@ -127,15 +129,26 @@ export class SensorViewController {
     this.ultima_muestra_orientacion = muestra;
     const ahora = muestra.timestamp_ms || performance.now();
 
-    if (!this.calibracion_actual?.calibrado && !this.sensor_manager.modo_simulacion && this.sensor_manager.activos) {
-      const cal = capturar_calibracion_neutral({ ...muestra, timestamp_ms: ahora });
-      if (cal.calibrado) {
-        this.calibracion_actual = cal;
-        this.sns_ui.actualizar_estado_calibracion(cal);
-        this.sns_ui.registrar_consola(
-          "SENS",
-          "Calibración neutral inicial automática capturada (puedes recalibrar con el botón Calibrar)"
-        );
+    if (
+      !this.calibracion_actual?.calibrado &&
+      !this.sensor_manager.modo_simulacion &&
+      this.sensor_manager.activos &&
+      es_numero_finito(muestra?.alpha) &&
+      es_numero_finito(muestra?.beta) &&
+      es_numero_finito(muestra?.gamma)
+    ) {
+      this.muestras_para_autocal += 1;
+      if (this.muestras_para_autocal >= 6) {
+        const cal = capturar_calibracion_neutral({ ...muestra, timestamp_ms: ahora });
+        if (cal.calibrado) {
+          this.calibracion_actual = cal;
+          this.estado_orientacion_previo = null;
+          this.sns_ui.actualizar_estado_calibracion(cal);
+          this.sns_ui.registrar_consola(
+            "SENS",
+            "Calibración neutral inicial capturada (sostén el teléfono recto y pulsa Calibrar si cambias de postura)"
+          );
+        }
       }
     }
 
@@ -190,12 +203,20 @@ export class SensorViewController {
     document.getElementById("sns-btn-toggle-sensors")?.addEventListener("click", async () => {
       if (this.sensor_manager.activos) {
         this.sensor_manager.desactivar("Sensores desactivados");
+        this.calibracion_actual = null;
+        this.muestras_para_autocal = 0;
+        this.estado_orientacion_previo = null;
+        this.sns_ui.actualizar_estado_calibracion(null);
         this.sns_ui.actualizar_boton_sensores(false);
         await this.cmd_controller.desarmar_por_fallo("Sensores desactivados por el usuario", true);
         return;
       }
 
       try {
+        this.calibracion_actual = null;
+        this.muestras_para_autocal = 0;
+        this.estado_orientacion_previo = null;
+        this.sns_ui.actualizar_estado_calibracion(null);
         await this.sensor_manager.activar();
         this.sns_ui.actualizar_boton_sensores(true);
       } catch (error) {
