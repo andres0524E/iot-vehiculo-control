@@ -35,6 +35,7 @@ export class SensorCommandController {
     this.armado = Boolean(config.control_seguro.iniciar_armado);
     this.estado_actual = ESTADOS_CONTROL.DESARMADO;
     this.bloqueado_por_invitado = false;
+    this.ultimo_error_armado = "";
 
     this.confirmacion_estable_ms = Number(config.control_seguro.confirmacion_estable_ms) || 250;
     this.cooldown_transicion_ms = Number(config.control_seguro.cooldown_transicion_ms) || 450;
@@ -171,6 +172,7 @@ export class SensorCommandController {
     if (!desea_armar) {
       const estaba_en_movimiento = this.movimiento_no_stop_activo;
       const estaba_remoto = !this.modo_local;
+      this.ultimo_error_armado = "";
       this._limpiar_pulso_sacudida();
       this.armado = false;
       this.requiere_neutral = true;
@@ -187,30 +189,33 @@ export class SensorCommandController {
 
     if (this.bloqueado_por_invitado) {
       this.armado = false;
-      this._establecer_estado(
-        ESTADOS_CONTROL.ERROR,
-        "Modo Invitado: inicia la prueba de 10 min o inicia sesión para enviar a AWS"
-      );
+      this.ultimo_error_armado =
+        "Modo Invitado: inicia sesión arriba o activa la prueba de 10 min en Control para enviar a AWS.";
+      this._establecer_estado(ESTADOS_CONTROL.ERROR, this.ultimo_error_armado);
       return false;
     }
 
     const sera_remoto = !this.modo_local || !opciones.mantener_modo_local;
 
-    if (sera_remoto && (!this.api_disponible || !this.ws_disponible)) {
+    if (sera_remoto && !this.api_disponible) {
       this.armado = false;
-      this._establecer_estado(
-        ESTADOS_CONTROL.ERROR,
-        "No se puede enviar a AWS: verifica que API y WebSocket WSS estén conectados"
-      );
+      this.ultimo_error_armado = "API AWS no disponible: espera a que el indicador API esté en verde.";
+      this._establecer_estado(ESTADOS_CONTROL.ERROR, this.ultimo_error_armado);
+      return false;
+    }
+
+    if (sera_remoto && !this.ws_disponible) {
+      this.armado = false;
+      this.ultimo_error_armado = "WebSocket WSS desconectado: espera a que WS esté en línea.";
+      this._establecer_estado(ESTADOS_CONTROL.ERROR, this.ultimo_error_armado);
       return false;
     }
 
     if (sera_remoto && !this.sensores_listos && !opciones.permitir_sin_sensores_fisicos) {
       this.armado = false;
-      this._establecer_estado(
-        ESTADOS_CONTROL.ERROR,
-        "Activa los sensores del teléfono y calibra en neutral antes de enviar a AWS"
-      );
+      this.ultimo_error_armado =
+        "Primero pulsa 'Activar Sensores' en tu teléfono antes de activar Enviar a AWS.";
+      this._establecer_estado(ESTADOS_CONTROL.ERROR, this.ultimo_error_armado);
       return false;
     }
 
@@ -218,6 +223,7 @@ export class SensorCommandController {
       this.modo_local = false;
     }
 
+    this.ultimo_error_armado = "";
     this.armado = true;
     this.requiere_neutral = true;
     this._reiniciar_filtros_temporales();
@@ -302,15 +308,8 @@ export class SensorCommandController {
       return;
     }
 
-    if (orientacion_eval?.conflicto) {
-      this._limpiar_pulso_sacudida();
-      this._reiniciar_filtros_temporales();
-      this.requiere_neutral = true;
-      this._notificar_habilitacion();
-      this.on_progreso_estabilidad?.(100, "CONFLICTO_EJES");
-      if (this.movimiento_no_stop_activo || this.ultimo_codigo_activo !== 9) {
-        this.ejecutar_detener_prioritario(orientacion_eval.motivo);
-      }
+    // Prioridad 1 de movimiento: pulso o reconocimiento de sacudida vertical suspende inclinación/conflicto (Punto 5.4)
+    if (this.timer_pulso_sacudida !== null) {
       return;
     }
 
@@ -334,7 +333,15 @@ export class SensorCommandController {
       return;
     }
 
-    if (this.timer_pulso_sacudida !== null) {
+    if (orientacion_eval?.conflicto) {
+      this._limpiar_pulso_sacudida();
+      this._reiniciar_filtros_temporales();
+      this.requiere_neutral = true;
+      this._notificar_habilitacion();
+      this.on_progreso_estabilidad?.(100, "CONFLICTO_EJES");
+      if (this.movimiento_no_stop_activo || this.ultimo_codigo_activo !== 9) {
+        this.ejecutar_detener_prioritario(orientacion_eval.motivo);
+      }
       return;
     }
 

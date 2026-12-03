@@ -13,6 +13,7 @@ import {
   evaluar_sacudida
 } from "../js/shake-engine.js";
 import { CommandController, ESTADOS_CONTROL } from "../js/command-controller.js";
+import { SensorManager } from "../js/sensor-manager.js";
 
 async function runTest(nombre, fn) {
   try {
@@ -465,6 +466,88 @@ test("15. Re-cero de Alpha al pulsar, sacudida rápida (45 ms / 4.5 m/s²) y tá
   assert.deepEqual(enviados, [10, 11]);
 
   return `ReceroCab=[${cab_izq.codigo},${cab_der.codigo}], Shake45ms=${f2.codigo}, Tactil=[${enviados.join(",")}]`;
+});
+
+test("16. Recuperación SensorManager para armar AWS, prioridad sacudida sobre conflicto y cabina ±19°", async () => {
+  const enviados = [];
+  const eventos_estado = [];
+  const ctrl = new CommandController({
+    async enviar_comando(id_comando) {
+      enviados.push(id_comando);
+      return { http_status: 201, comando: `CMD_${id_comando}`, codigo: id_comando, id_historial: enviados.length };
+    }
+  });
+  ctrl.iniciar();
+  ctrl.establecer_disponibilidad_red({ api: true, ws: true });
+
+  // a) Recuperación de SensorManager tras pausa temporal -> sensores_listos vuelve a true y permite armar AWS
+  const mgr = new SensorManager({
+    on_estado_sensores: (estado) => {
+      eventos_estado.push(estado);
+      ctrl.establecer_sensores_activos(estado === "online");
+    }
+  });
+  mgr.activos = true;
+  mgr._procesar_device_orientation({ alpha: 10, beta: 80, gamma: 0 });
+  assert.equal(mgr.estado_actual_sensores, "online");
+  assert.equal(ctrl.sensores_listos, true);
+
+  mgr.ultima_muestra_ori_ms = performance.now() - 3500;
+  mgr._verificar_lecturas_vivas();
+  assert.equal(mgr.estado_actual_sensores, "offline");
+  assert.equal(ctrl.establecer_armado(true), false);
+  assert.ok(ctrl.ultimo_error_armado.length > 0);
+
+  mgr._procesar_device_orientation({ alpha: 10, beta: 80, gamma: 0 });
+  assert.equal(mgr.estado_actual_sensores, "online");
+  assert.equal(ctrl.sensores_listos, true);
+  assert.equal(ctrl.establecer_armado(true), true);
+
+  // b) Sacudida vertical tiene prioridad sobre conflicto de orientación (Punto 5.4)
+  ctrl.establecer_habilitacion_mantenida(true);
+  ctrl.actualizar(
+    { orientacion_eval: { valido: true, es_invalido: false, es_neutral: true, es_ambiguo: false, conflicto: false, simbolo: "NEUTRAL", codigo: 9 } },
+    2000
+  );
+  assert.equal(ctrl.requiere_neutral, false);
+
+  const conflicto_ori = {
+    valido: true,
+    es_invalido: false,
+    es_neutral: false,
+    es_ambiguo: false,
+    conflicto: true,
+    simbolo: "CONFLICTO_EJES",
+    codigo: 9,
+    motivo: "Conflicto durante sacudida"
+  };
+
+  ctrl.actualizar(
+    { orientacion_eval: conflicto_ori, sacudida_eval: { en_reconocimiento: true, detectado: false } },
+    2020
+  );
+  assert.equal(ctrl.requiere_neutral, false, "Reconocimiento de sacudida debe suspender conflicto de orientación");
+
+  ctrl.actualizar(
+    {
+      orientacion_eval: conflicto_ori,
+      sacudida_eval: { en_reconocimiento: false, detectado: true, simbolo: "SACUDIDA_ARRIBA", codigo: 6, motivo: "Sacudida arriba" }
+    },
+    2070
+  );
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(enviados, [6]);
+  assert.notEqual(ctrl.timer_pulso_sacudida, null);
+  ctrl._limpiar_pulso_sacudida();
+
+  // c) Cabina Alpha ±19° activa Palanca izquierda (3) y Palanca derecha (4)
+  const cal_cab = capturar_calibracion_neutral({ alpha: 100, beta: 80, gamma: 0, screen_angle: 0, timestamp_ms: 100 });
+  const pal_izq = evaluar_orientacion({ alpha: 119, beta: 80, gamma: 0, screen_angle: 0, timestamp_ms: 200 }, cal_cab, ori_cfg, null, 200);
+  const pal_der = evaluar_orientacion({ alpha: 81, beta: 80, gamma: 0, screen_angle: 0, timestamp_ms: 250 }, cal_cab, ori_cfg, null, 250);
+  assert.equal(pal_izq.codigo, 3);
+  assert.equal(pal_der.codigo, 4);
+
+  return `Estados=${eventos_estado.join("->")}, Shake=[${enviados.join(",")}], Cabina=[${pal_izq.codigo},${pal_der.codigo}]`;
 });
 
 for (const t of tests_pendientes) {

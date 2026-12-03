@@ -135,6 +135,7 @@ export class SensorUiManager {
 
     this.switch_local_mode = document.getElementById("sns-switch-local-mode");
     this.switch_arm_send = document.getElementById("sns-switch-arm-send");
+    this.safety_alert = document.getElementById("sns-safety-alert");
 
     this.sensor_legend_tbody = document.getElementById("sns-sensor-legend-tbody");
     this.console_log_list = document.getElementById("sns-console-log");
@@ -179,6 +180,20 @@ export class SensorUiManager {
     }
   }
 
+  mostrar_alerta_seguridad(mensaje, tipo = "warning") {
+    if (!this.safety_alert) return;
+    const texto = String(mensaje || "").trim();
+    if (!texto) {
+      this.safety_alert.classList.add("d-none");
+      this.safety_alert.classList.remove("is-danger");
+      this.safety_alert.textContent = "";
+      return;
+    }
+    this.safety_alert.textContent = texto;
+    this.safety_alert.classList.remove("d-none");
+    this.safety_alert.classList.toggle("is-danger", tipo === "danger" || tipo === "error");
+  }
+
   actualizar_estado_sistema(estado, detalle, flags = {}) {
     if (this.sys_state_badge) {
       const clases = {
@@ -199,6 +214,9 @@ export class SensorUiManager {
     }
     if (this.switch_arm_send && typeof flags.armado === "boolean") {
       this.switch_arm_send.checked = flags.armado;
+    }
+    if (flags.armado === true || estado === "ARMADO") {
+      this.mostrar_alerta_seguridad("");
     }
   }
 

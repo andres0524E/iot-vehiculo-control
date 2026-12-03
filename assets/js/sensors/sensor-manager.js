@@ -23,6 +23,7 @@ export class SensorManager {
 
     this.activos = false;
     this.modo_simulacion = false;
+    this.estado_actual_sensores = "neutral";
     this.ultima_muestra_ori_ms = 0;
     this.ultima_muestra_mot_ms = 0;
     this.muestras_ori_nulas = 0;
@@ -33,6 +34,11 @@ export class SensorManager {
     this._handler_ori = (e) => this._procesar_device_orientation(e);
     this._handler_mot = (e) => this._procesar_device_motion(e);
     this._handler_screen = () => this._emitir_cambio_pantalla();
+  }
+
+  _emitir_estado_sensores(estado, texto) {
+    this.estado_actual_sensores = estado;
+    this.on_estado_sensores?.(estado, texto);
   }
 
   diagnosticar_entorno() {
@@ -62,43 +68,62 @@ export class SensorManager {
     const diag = this.diagnosticar_entorno();
     if (!diag.contexto_seguro) {
       const msg = "Los sensores requieren HTTPS (por ejemplo GitHub Pages o localhost).";
-      this.on_estado_sensores?.("offline", "Requiere HTTPS");
+      this._emitir_estado_sensores("offline", "Requiere HTTPS");
       this.on_log?.("ERROR", msg);
       throw new Error(msg);
     }
 
     if (!diag.soporta_ori && !diag.soporta_mot) {
       const msg = "Este navegador no expone APIs de giroscopio/acelerómetro. Usa el simulador local en escritorio.";
-      this.on_estado_sensores?.("offline", "Sin API de sensores");
+      this._emitir_estado_sensores("offline", "Sin API de sensores");
       this.on_log?.("WARN", msg);
       throw new Error(msg);
     }
 
-    this.on_estado_sensores?.("connecting", "Solicitando permisos...");
+    this._emitir_estado_sensores("connecting", "Solicitando permisos...");
 
     try {
+      const promesas_permisos = [];
       if (
         typeof window.DeviceOrientationEvent !== "undefined" &&
         typeof window.DeviceOrientationEvent.requestPermission === "function"
       ) {
-        const res_ori = await window.DeviceOrientationEvent.requestPermission();
-        if (res_ori !== "granted") {
-          throw new Error("Permiso de orientación (giroscopio) denegado por el usuario.");
-        }
+        promesas_permisos.push({
+          tipo: "orientacion",
+          promesa: window.DeviceOrientationEvent.requestPermission()
+        });
       }
 
       if (
         typeof window.DeviceMotionEvent !== "undefined" &&
         typeof window.DeviceMotionEvent.requestPermission === "function"
       ) {
-        const res_mot = await window.DeviceMotionEvent.requestPermission();
-        if (res_mot !== "granted") {
-          throw new Error("Permiso de movimiento (acelerómetro) denegado por el usuario.");
+        promesas_permisos.push({
+          tipo: "movimiento",
+          promesa: window.DeviceMotionEvent.requestPermission()
+        });
+      }
+
+      if (promesas_permisos.length > 0) {
+        const resultados = await Promise.all(
+          promesas_permisos.map(async (item) => ({
+            tipo: item.tipo,
+            estado: await item.promesa
+          }))
+        );
+        for (const r of resultados) {
+          if (r.estado !== "granted") {
+            throw new Error(
+              r.tipo === "orientacion"
+                ? "Permiso de orientación (giroscopio) denegado por el usuario."
+                : "Permiso de movimiento (acelerómetro) denegado por el usuario."
+            );
+          }
         }
       }
     } catch (error) {
       const msg = error?.message || "Permiso de sensores denegado.";
-      this.on_estado_sensores?.("offline", "Permiso denegado");
+      this._emitir_estado_sensores("offline", "Permiso denegado");
       this.on_log?.("ERROR", msg);
       throw new Error(msg);
     }
@@ -115,7 +140,7 @@ export class SensorManager {
     window.addEventListener("orientationchange", this._handler_screen);
 
     this.watchdog_timer = setInterval(() => this._verificar_lecturas_vivas(), 600);
-    this.on_estado_sensores?.("connecting", "Esperando lecturas...");
+    this._emitir_estado_sensores("connecting", "Esperando lecturas...");
     this.on_log?.("SENS", "Listeners de sensores activados. Mueve el teléfono para verificar lecturas.");
     return true;
   }
@@ -132,7 +157,7 @@ export class SensorManager {
     }
     this.detener_simulacion();
     this.activos = false;
-    this.on_estado_sensores?.("neutral", motivo);
+    this._emitir_estado_sensores("neutral", motivo);
   }
 
   _emitir_cambio_pantalla() {
@@ -142,16 +167,18 @@ export class SensorManager {
   _verificar_lecturas_vivas() {
     if (!this.activos || this.modo_simulacion) return;
     const ahora = performance.now();
-    if (this.muestras_ori_validas === 0 && ahora - this.ultima_muestra_ori_ms > 1800) {
-      this.on_estado_sensores?.("offline", "Sin sensor físico (solo escritorio)");
+    if (this.muestras_ori_validas === 0 && ahora - this.ultima_muestra_ori_ms > 2200) {
+      this._emitir_estado_sensores("offline", "Sin sensor físico (solo escritorio)");
       this.on_log?.(
         "WARN",
         "El navegador no emite lecturas reales (posible PC sin giroscopio). Usa el simulador local en opciones de laboratorio."
       );
       clearInterval(this.watchdog_timer);
       this.watchdog_timer = null;
-    } else if (this.muestras_ori_validas > 0 && ahora - this.ultima_muestra_ori_ms > 1200) {
-      this.on_estado_sensores?.("offline", "Lectura interrumpida");
+    } else if (this.muestras_ori_validas > 0 && ahora - this.ultima_muestra_ori_ms > 3000) {
+      if (this.estado_actual_sensores !== "offline") {
+        this._emitir_estado_sensores("offline", "Lectura interrumpida");
+      }
       this.on_orientacion?.({
         alpha: null,
         beta: null,
@@ -176,7 +203,7 @@ export class SensorManager {
     if (!valido) {
       this.muestras_ori_nulas += 1;
       if (this.muestras_ori_nulas >= 5 && this.muestras_ori_validas === 0) {
-        this.on_estado_sensores?.("offline", "Sensor reporta valores null");
+        this._emitir_estado_sensores("offline", "Sensor reporta valores null");
       }
       this.on_orientacion?.({
         alpha: null,
@@ -190,9 +217,15 @@ export class SensorManager {
     }
 
     this.muestras_ori_validas += 1;
-    if (this.muestras_ori_validas === 1) {
-      this.on_estado_sensores?.("online", "Sensores reales activos");
-      this.on_log?.("SENS", "Lecturas reales de giroscopio y orientación confirmadas.");
+    if (this.estado_actual_sensores !== "online") {
+      const es_primera = this.muestras_ori_validas === 1;
+      this._emitir_estado_sensores("online", "Sensores reales activos");
+      this.on_log?.(
+        "SENS",
+        es_primera
+          ? "Lecturas reales de giroscopio y orientación confirmadas."
+          : "Lecturas reales de sensores recuperadas."
+      );
     }
 
     this.on_orientacion?.({
@@ -251,7 +284,7 @@ export class SensorManager {
     }
     this.modo_simulacion = true;
     const ts = performance.now();
-    this.on_estado_sensores?.("warning", "Simulación local (escritorio)");
+    this._emitir_estado_sensores("warning", "Simulación local (escritorio)");
 
     const muestra_ori = {
       alpha: es_numero_finito(alpha) ? Number(alpha) : null,
@@ -275,7 +308,7 @@ export class SensorManager {
   inyectar_sacudida_simulada(direccion = "ARRIBA", orientacion_actual = { alpha: 0, beta: 0, gamma: 0 }) {
     this.detener_simulacion();
     this.modo_simulacion = true;
-    this.on_estado_sensores?.("warning", "Simulación local (escritorio)");
+    this._emitir_estado_sensores("warning", "Simulación local (escritorio)");
 
     const signo = direccion === "ABAJO" ? -1 : 1;
     const ori = {

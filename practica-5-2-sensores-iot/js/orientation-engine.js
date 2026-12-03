@@ -371,8 +371,8 @@ export function evaluar_orientacion(
   const hist_orugas = Number(cfg_ori.histeresis_orugas_deg) || 3;
 
   const zm_cabina = Number(cfg_ori.zona_muerta_cabina_deg) || 15;
-  const act_cabina = Math.max(zm_cabina + 1, Number(cfg_ori.umbral_activar_cabina_deg) || 22);
-  const hist_cabina = Number(cfg_ori.histeresis_cabina_deg) || 4;
+  const act_cabina = Math.max(zm_cabina + 1, Number(cfg_ori.umbral_activar_cabina_deg) || 18);
+  const hist_cabina = Number(cfg_ori.histeresis_cabina_deg) || 3;
 
   const previo_sym = estado_previo?.simbolo_activo || null;
 
@@ -418,11 +418,11 @@ export function evaluar_orientacion(
       : [])
   ];
 
-  // Regla 1: Conflicto real solo cuando compiten >= 3 ejes o dos ejes con fuerza similar (>= 78% del dominante)
+  // Regla 1: Conflicto real solo cuando compiten >= 3 ejes o dos ejes con fuerza similar (>= 84% del dominante)
   if (activos.length > 1) {
     activos.sort((a, b) => b.fuerza - a.fuerza);
     const ratio_segundo = activos[1].fuerza / Math.max(0.001, activos[0].fuerza);
-    if (activos.length >= 3 || ratio_segundo >= 0.78) {
+    if (activos.length >= 3 || ratio_segundo >= 0.84) {
       return {
         valido: true,
         es_invalido: false,

@@ -309,19 +309,27 @@ document.getElementById("btn-calibrate")?.addEventListener("click", () => {
 });
 
 document.getElementById("switch-local-mode")?.addEventListener("change", (e) => {
+  ui.mostrar_alerta_seguridad("");
   cmd_controller.establecer_modo_local(e.target.checked);
 });
 
 document.getElementById("switch-arm-send")?.addEventListener("change", (e) => {
   if (e.target.checked && sensor_manager.modo_simulacion && !sensor_manager.activos) {
     e.target.checked = false;
-    ui.registrar_consola("WARN", "Simulación de escritorio restringida a Modo Local. Usa sensores reales del teléfono para enviar a AWS.");
+    const msg =
+      "Simulación de escritorio restringida a Modo Local. Usa sensores reales del teléfono para enviar a AWS.";
+    ui.registrar_consola("WARN", msg);
+    ui.mostrar_alerta_seguridad(msg, "warning");
     return;
   }
   const ok = cmd_controller.establecer_armado(e.target.checked);
   if (!ok) {
     e.target.checked = false;
+    const motivo = cmd_controller.ultimo_error_armado || "No se pudo habilitar el envío a AWS.";
+    ui.mostrar_alerta_seguridad(motivo, "warning");
+    return;
   }
+  ui.mostrar_alerta_seguridad("");
 });
 
 document.getElementById("btn-emergency-stop")?.addEventListener("click", () => {
@@ -345,6 +353,7 @@ if (btn_hold) {
     try {
       btn_hold.setPointerCapture?.(e.pointerId);
     } catch (_err) {}
+    cmd_controller.establecer_habilitacion_mantenida(true);
     if (calibracion_actual?.calibrado && !sensor_manager.modo_simulacion) {
       calibracion_actual = recalibrar_rumbo_alpha(calibracion_actual, ultima_muestra_orientacion);
       if (estado_orientacion_previo?.filtrado) {
@@ -354,7 +363,6 @@ if (btn_hold) {
         procesar_orientacion({ ...ultima_muestra_orientacion, timestamp_ms: performance.now() });
       }
     }
-    cmd_controller.establecer_habilitacion_mantenida(true);
   };
   const soltar_hold = (e) => {
     e?.preventDefault?.();
@@ -363,13 +371,6 @@ if (btn_hold) {
     }
   };
   btn_hold.addEventListener("contextmenu", (e) => e.preventDefault());
-  btn_hold.addEventListener(
-    "touchstart",
-    (e) => {
-      e.preventDefault();
-    },
-    { passive: false }
-  );
   btn_hold.addEventListener("pointerdown", activar_hold);
   btn_hold.addEventListener("pointerup", soltar_hold);
   btn_hold.addEventListener("pointercancel", soltar_hold);
@@ -515,7 +516,7 @@ document.getElementById("cfg-zm-cabina")?.addEventListener("change", (e) => {
   const v = Math.max(6, Math.min(35, Number(e.target.value) || 15));
   e.target.value = String(v);
   config.orientacion.zona_muerta_cabina_deg = v;
-  config.orientacion.umbral_activar_cabina_deg = v + 7;
+  config.orientacion.umbral_activar_cabina_deg = v + 3;
 });
 document.getElementById("cfg-confirm-ms")?.addEventListener("change", (e) => {
   const v = Math.max(100, Math.min(1000, Number(e.target.value) || 250));
@@ -523,7 +524,7 @@ document.getElementById("cfg-confirm-ms")?.addEventListener("change", (e) => {
   cmd_controller.confirmacion_estable_ms = v;
 });
 document.getElementById("cfg-shake-ms2")?.addEventListener("change", (e) => {
-  const v = Math.max(2, Math.min(15, Number(e.target.value) || 5));
+  const v = Math.max(1.5, Math.min(15, Number(e.target.value) || 3));
   e.target.value = String(v);
   config.sacudida.umbral_ms2 = v;
 });

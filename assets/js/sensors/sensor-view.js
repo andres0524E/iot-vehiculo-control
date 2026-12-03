@@ -13,6 +13,7 @@ import { evaluar_sacudida } from "./shake-engine.js";
 import { SensorCommandController } from "./sensor-command-controller.js";
 import { SensorUiManager } from "./sensor-ui.js";
 import { formatear_nombre_comando } from "../format-utils.js";
+import { mostrar_notificacion } from "../toast.js";
 
 export class SensorViewController {
   constructor(api_client, main_ui, callbacks = {}) {
@@ -246,21 +247,31 @@ export class SensorViewController {
     });
 
     document.getElementById("sns-switch-local-mode")?.addEventListener("change", (e) => {
+      this.sns_ui.mostrar_alerta_seguridad("");
       this.cmd_controller.establecer_modo_local(e.target.checked);
     });
 
     document.getElementById("sns-switch-arm-send")?.addEventListener("change", (e) => {
       if (e.target.checked && this.sensor_manager.modo_simulacion && !this.sensor_manager.activos) {
         e.target.checked = false;
-        this.sns_ui.registrar_consola(
-          "WARN",
-          "Simulación de escritorio restringida a Modo Local. Usa sensores reales del teléfono para enviar a AWS."
-        );
+        const msg =
+          "Simulación de escritorio restringida a Modo Local. Usa sensores reales del teléfono para enviar a AWS.";
+        this.sns_ui.registrar_consola("WARN", msg);
+        this.sns_ui.mostrar_alerta_seguridad(msg, "warning");
+        mostrar_notificacion(msg, "warning", 4500);
         return;
       }
       const ok = this.cmd_controller.establecer_armado(e.target.checked);
       if (!ok) {
         e.target.checked = false;
+        const motivo = this.cmd_controller.ultimo_error_armado || "No se pudo habilitar el envío a AWS.";
+        this.sns_ui.mostrar_alerta_seguridad(motivo, "warning");
+        mostrar_notificacion(motivo, "warning", 4800);
+        return;
+      }
+      this.sns_ui.mostrar_alerta_seguridad("");
+      if (e.target.checked) {
+        mostrar_notificacion("Envío a AWS ARMADO: mantén presionado el botón para mover.", "success", 3200);
       }
     });
 
@@ -279,6 +290,7 @@ export class SensorViewController {
         try {
           btn_hold.setPointerCapture?.(e.pointerId);
         } catch (_err) {}
+        this.cmd_controller.establecer_habilitacion_mantenida(true);
         if (this.calibracion_actual?.calibrado && !this.sensor_manager.modo_simulacion) {
           this.calibracion_actual = recalibrar_rumbo_alpha(this.calibracion_actual, this.ultima_muestra_orientacion);
           if (this.estado_orientacion_previo?.filtrado) {
@@ -288,7 +300,6 @@ export class SensorViewController {
             this._procesar_orientacion({ ...this.ultima_muestra_orientacion, timestamp_ms: performance.now() });
           }
         }
-        this.cmd_controller.establecer_habilitacion_mantenida(true);
       };
       const soltar_hold = (e) => {
         e?.preventDefault?.();
@@ -297,13 +308,6 @@ export class SensorViewController {
         }
       };
       btn_hold.addEventListener("contextmenu", (e) => e.preventDefault());
-      btn_hold.addEventListener(
-        "touchstart",
-        (e) => {
-          e.preventDefault();
-        },
-        { passive: false }
-      );
       btn_hold.addEventListener("pointerdown", activar_hold);
       btn_hold.addEventListener("pointerup", soltar_hold);
       btn_hold.addEventListener("pointercancel", soltar_hold);
@@ -456,7 +460,7 @@ export class SensorViewController {
       const v = Math.max(6, Math.min(35, Number(e.target.value) || 15));
       e.target.value = String(v);
       config.orientacion.zona_muerta_cabina_deg = v;
-      config.orientacion.umbral_activar_cabina_deg = v + 7;
+      config.orientacion.umbral_activar_cabina_deg = v + 3;
     });
     document.getElementById("sns-cfg-confirm-ms")?.addEventListener("change", (e) => {
       const v = Math.max(100, Math.min(1000, Number(e.target.value) || 250));
@@ -464,7 +468,7 @@ export class SensorViewController {
       this.cmd_controller.confirmacion_estable_ms = v;
     });
     document.getElementById("sns-cfg-shake-ms2")?.addEventListener("change", (e) => {
-      const v = Math.max(2, Math.min(15, Number(e.target.value) || 5));
+      const v = Math.max(1.5, Math.min(15, Number(e.target.value) || 3));
       e.target.value = String(v);
       config.sacudida.umbral_ms2 = v;
     });

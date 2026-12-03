@@ -9,8 +9,8 @@ export const sensor_config = {
     umbral_activar_orugas_deg: 16,
     histeresis_orugas_deg: 3,
     zona_muerta_cabina_deg: 15,
-    umbral_activar_cabina_deg: 22,
-    histeresis_cabina_deg: 4,
+    umbral_activar_cabina_deg: 18,
+    histeresis_cabina_deg: 3,
     filtro_ema_alpha: 0.35,
     max_edad_muestra_ms: 800,
     invertir_inclinacion: false,
@@ -18,9 +18,9 @@ export const sensor_config = {
   },
 
   sacudida: {
-    umbral_ms2: 4.0,
-    factor_frenado: 0.35,
-    ventana_min_ms: 35,
+    umbral_ms2: 3.0,
+    factor_frenado: 0.30,
+    ventana_min_ms: 25,
     ventana_max_ms: 400,
     bloqueo_ms: 800,
     pulso_simulado_ms: 500,
@@ -104,7 +104,7 @@ export const sensor_config = {
     ROTAR_CABINA_IZQ: {
       simbolo: "ROTAR_CABINA_IZQ",
       etiqueta: "Palanca a la izquierda",
-      postura_corta: "Girar horizontalmente a la izq. (Alpha > +22°)",
+      postura_corta: "Girar horizontalmente izq. como brújula (Alpha > +18°)",
       eje: "Alpha (Cabina)",
       codigo: 3,
       nombre_comando: "Palanca a la izquierda"
@@ -112,7 +112,7 @@ export const sensor_config = {
     ROTAR_CABINA_DER: {
       simbolo: "ROTAR_CABINA_DER",
       etiqueta: "Palanca a la derecha",
-      postura_corta: "Girar horizontalmente a la der. (Alpha < -22°)",
+      postura_corta: "Girar horizontalmente der. como brújula (Alpha < -18°)",
       eje: "Alpha (Cabina)",
       codigo: 4,
       nombre_comando: "Palanca a la derecha"

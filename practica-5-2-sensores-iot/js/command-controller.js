@@ -42,6 +42,7 @@ export class CommandController {
     this.modo_local = Boolean(config.control_seguro.iniciar_modo_local);
     this.armado = Boolean(config.control_seguro.iniciar_armado);
     this.estado_actual = ESTADOS_CONTROL.DESARMADO;
+    this.ultimo_error_armado = "";
 
     this.confirmacion_estable_ms = Number(config.control_seguro.confirmacion_estable_ms) || 250;
     this.cooldown_transicion_ms = Number(config.control_seguro.cooldown_transicion_ms) || 450;
@@ -175,6 +176,7 @@ export class CommandController {
     if (!desea_armar) {
       const estaba_en_movimiento = this.movimiento_no_stop_activo;
       const estaba_remoto = !this.modo_local;
+      this.ultimo_error_armado = "";
       this._limpiar_pulso_sacudida();
       this.armado = false;
       this.requiere_neutral = true;
@@ -191,21 +193,25 @@ export class CommandController {
 
     const sera_remoto = !this.modo_local || !opciones.mantener_modo_local;
 
-    if (sera_remoto && (!this.api_disponible || !this.ws_disponible)) {
+    if (sera_remoto && !this.api_disponible) {
       this.armado = false;
-      this._establecer_estado(
-        ESTADOS_CONTROL.ERROR,
-        "No se puede enviar a AWS: verifica que API y WebSocket WSS estén conectados"
-      );
+      this.ultimo_error_armado = "API AWS no disponible: espera a que el indicador API esté en verde.";
+      this._establecer_estado(ESTADOS_CONTROL.ERROR, this.ultimo_error_armado);
+      return false;
+    }
+
+    if (sera_remoto && !this.ws_disponible) {
+      this.armado = false;
+      this.ultimo_error_armado = "WebSocket WSS desconectado: espera a que WS esté en línea.";
+      this._establecer_estado(ESTADOS_CONTROL.ERROR, this.ultimo_error_armado);
       return false;
     }
 
     if (sera_remoto && !this.sensores_listos && !opciones.permitir_sin_sensores_fisicos) {
       this.armado = false;
-      this._establecer_estado(
-        ESTADOS_CONTROL.ERROR,
-        "Activa los sensores del teléfono y calibra en neutral antes de enviar a AWS"
-      );
+      this.ultimo_error_armado =
+        "Primero pulsa 'Activar Sensores' en tu teléfono antes de activar Enviar a AWS.";
+      this._establecer_estado(ESTADOS_CONTROL.ERROR, this.ultimo_error_armado);
       return false;
     }
 
@@ -213,6 +219,7 @@ export class CommandController {
       this.modo_local = false;
     }
 
+    this.ultimo_error_armado = "";
     this.armado = true;
     this.requiere_neutral = true;
     this._reiniciar_filtros_temporales();
@@ -307,27 +314,18 @@ export class CommandController {
       return;
     }
 
-    // 4. Conflicto prioritario entre ejes -> DETENER inmediato y exigir neutral
-    if (orientacion_eval?.conflicto) {
-      this._limpiar_pulso_sacudida();
-      this._reiniciar_filtros_temporales();
-      this.requiere_neutral = true;
-      this._notificar_habilitacion();
-      this.on_progreso_estabilidad?.(100, "CONFLICTO_EJES");
-      if (this.movimiento_no_stop_activo || this.ultimo_codigo_activo !== 9) {
-        this.ejecutar_detener_prioritario(orientacion_eval.motivo);
-      }
+    // 4. Pulso activo o reconocimiento de sacudida vertical suspende inclinación/conflicto (Punto 5.4)
+    if (this.timer_pulso_sacudida !== null) {
       return;
     }
 
-    // 5. Durante reconocimiento de sacudida vertical se suspende la orientación (Punto 5.4)
     if (sacudida_eval?.en_reconocimiento) {
       this._reiniciar_filtros_temporales();
       this.on_progreso_estabilidad?.(50, "RECONOCIENDO_SACUDIDA");
       return;
     }
 
-    // 6. Sacudida vertical confirmada (primera fase + frenado) -> pulso simulado 500 ms -> DETENER
+    // 5. Sacudida vertical confirmada (primera fase + frenado) -> pulso simulado 500 ms -> DETENER
     if (sacudida_eval?.detectado && sacudida_eval.codigo) {
       if (this.requiere_neutral) {
         this.on_log?.("WARN", "Sacudida ignorada: lleva el teléfono a neutral antes de volver a mover.");
@@ -342,8 +340,16 @@ export class CommandController {
       return;
     }
 
-    // Si hay un pulso de sacudida en curso, no sobreescribirlo con orientación hasta su DETENER
-    if (this.timer_pulso_sacudida !== null) {
+    // 6. Conflicto prioritario entre ejes -> DETENER inmediato y exigir neutral
+    if (orientacion_eval?.conflicto) {
+      this._limpiar_pulso_sacudida();
+      this._reiniciar_filtros_temporales();
+      this.requiere_neutral = true;
+      this._notificar_habilitacion();
+      this.on_progreso_estabilidad?.(100, "CONFLICTO_EJES");
+      if (this.movimiento_no_stop_activo || this.ultimo_codigo_activo !== 9) {
+        this.ejecutar_detener_prioritario(orientacion_eval.motivo);
+      }
       return;
     }
 
