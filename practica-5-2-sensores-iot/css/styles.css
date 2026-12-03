@@ -410,8 +410,14 @@ body.app {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  overflow-y: auto;
+  overflow-y: visible;
   scrollbar-width: thin;
+}
+
+@media (min-width: 992px) {
+  .sensor-panel {
+    overflow-y: auto;
+  }
 }
 
 .plate-head {
@@ -880,7 +886,9 @@ body.app {
   border-radius: 14px;
   box-shadow: 0 4px 0 #101116, inset 0 1px 0 rgba(255, 255, 255, 0.15);
   touch-action: none;
+  -webkit-user-select: none;
   user-select: none;
+  -webkit-touch-callout: none;
   transition: background 0.15s ease, border-color 0.15s ease, transform 0.08s ease;
 }
 
@@ -1219,6 +1227,46 @@ body.app {
 
   .pipeline-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.legend-drawer-summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.legend-drawer-summary::-webkit-details-marker {
+  display: none;
+}
+
+.legend-drawer:not([open]) .plate-head {
+  margin-bottom: 0;
+}
+
+@media (max-width: 410px) {
+  .compass-dial,
+  .bubble-pad {
+    width: 68px;
+    height: 68px;
+  }
+
+  .compass-needle {
+    height: 24px;
+    transform-origin: 50% 24px;
+  }
+
+  .phone-scene {
+    width: 58px;
+    height: 78px;
+  }
+
+  .phone-3d {
+    width: 44px;
+    height: 72px;
+  }
+
+  .gauge-box {
+    min-height: 112px;
   }
 }
 

@@ -284,6 +284,14 @@ export class SensorViewController {
           this.cmd_controller.establecer_habilitacion_mantenida(false);
         }
       };
+      btn_hold.addEventListener("contextmenu", (e) => e.preventDefault());
+      btn_hold.addEventListener(
+        "touchstart",
+        (e) => {
+          e.preventDefault();
+        },
+        { passive: false }
+      );
       btn_hold.addEventListener("pointerdown", activar_hold);
       btn_hold.addEventListener("pointerup", soltar_hold);
       btn_hold.addEventListener("pointercancel", soltar_hold);

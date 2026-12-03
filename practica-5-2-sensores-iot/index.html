@@ -186,6 +186,50 @@
           </div>
         </div>
 
+        <!-- Botón de Habilitación Mantenida ("Dead-man switch") -->
+        <div class="hold-enable-wrap mt-2">
+          <button id="btn-hold-enable" type="button" class="btn hold-enable-btn" aria-pressed="false">
+            <i id="hold-enable-icon" class="bi bi-hand-index-thumb-fill" aria-hidden="true"></i>
+            <div class="hold-enable-text">
+              <strong id="hold-enable-title">Mantener presionado para mover</strong>
+              <small id="hold-enable-sub">Al soltar se detiene de inmediato por seguridad</small>
+            </div>
+          </button>
+        </div>
+
+        <!-- Controles Táctiles para Mecanismos Restantes del Catálogo + Respaldo de Brazo -->
+        <div class="tactile-plate mt-2">
+          <div class="d-flex justify-content-between align-items-center flex-wrap gap-1 mb-1">
+            <span class="small fw-bold text-warning">
+              <i class="bi bi-grid-3x3-gap" aria-hidden="true"></i> Controles rápidos
+            </span>
+            <span id="fallback-arm-note" class="small text-secondary">Mecanismos auxiliares</span>
+          </div>
+          <div id="tactile-controls-grid" class="tactile-grid">
+            <button type="button" class="btn btn-sm tactile-btn" data-tactile-code="11">
+              <i class="bi bi-lightbulb-fill" aria-hidden="true"></i> Luz LED
+            </button>
+            <button type="button" class="btn btn-sm tactile-btn" data-tactile-code="10">
+              <i class="bi bi-volume-up-fill" aria-hidden="true"></i> Sonido
+            </button>
+            <button type="button" class="btn btn-sm tactile-btn tactile-arm-btn" data-tactile-code="6">
+              <i class="bi bi-chevron-double-up" aria-hidden="true"></i> Subir brazo
+            </button>
+            <button type="button" class="btn btn-sm tactile-btn tactile-arm-btn" data-tactile-code="5">
+              <i class="bi bi-chevron-double-down" aria-hidden="true"></i> Bajar brazo
+            </button>
+            <button type="button" class="btn btn-sm tactile-btn" data-tactile-code="13">
+              <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> Giro 90° izq.
+            </button>
+            <button type="button" class="btn btn-sm tactile-btn" data-tactile-code="14">
+              <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Giro 90° der.
+            </button>
+            <button type="button" class="btn btn-sm tactile-btn" data-tactile-code="15">
+              <i class="bi bi-arrow-repeat" aria-hidden="true"></i> Vuelta 360°
+            </button>
+          </div>
+        </div>
+
         <!-- Lecturas Numéricas en Tiempo Real: Alpha/Beta/Gamma (°) y Aceleración X/Y/Z (m/s²) -->
         <div class="readings-grid mt-2">
           <div class="reading-card reading-ori">
@@ -211,53 +255,9 @@
             </div>
             <div class="reading-metrics font-monospace">
               <div><small>X / Y / Z:</small> <strong id="val-acc-xyz">0.0 / 0.0 / 0.0</strong></div>
-              <div><small>Vertical mundo:</small> <strong id="val-acc-vert" class="text-info">0.00 m/s²</strong></div>
-              <div><small>Con gravedad:</small> <span id="val-acc-g" class="text-secondary">0.0 / 0.0 / 9.8</span></div>
+              <div><small>Vertical:</small> <strong id="val-acc-vert" class="text-info">0.00 m/s²</strong></div>
+              <div><small>C/gravedad:</small> <span id="val-acc-g" class="text-secondary">0.0 / 0.0 / 9.8</span></div>
             </div>
-          </div>
-        </div>
-
-        <!-- Botón de Habilitación Mantenida ("Dead-man switch") -->
-        <div class="hold-enable-wrap mt-2">
-          <button id="btn-hold-enable" type="button" class="btn hold-enable-btn" aria-pressed="false">
-            <i id="hold-enable-icon" class="bi bi-hand-index-thumb-fill" aria-hidden="true"></i>
-            <div class="hold-enable-text">
-              <strong id="hold-enable-title">Mantener presionado para mover</strong>
-              <small id="hold-enable-sub">Al soltar se detiene de inmediato por seguridad</small>
-            </div>
-          </button>
-        </div>
-
-        <!-- Controles Táctiles para Mecanismos Restantes del Catálogo + Respaldo de Brazo -->
-        <div class="tactile-plate mt-2">
-          <div class="d-flex justify-content-between align-items-center flex-wrap gap-1 mb-1">
-            <span class="small fw-bold text-warning">
-              <i class="bi bi-grid-3x3-gap" aria-hidden="true"></i> Controles táctiles del vehículo
-            </span>
-            <span id="fallback-arm-note" class="small text-secondary">Mecanismos auxiliares</span>
-          </div>
-          <div id="tactile-controls-grid" class="tactile-grid">
-            <button type="button" class="btn btn-sm tactile-btn" data-tactile-code="11">
-              <i class="bi bi-lightbulb-fill" aria-hidden="true"></i> Luz LED
-            </button>
-            <button type="button" class="btn btn-sm tactile-btn" data-tactile-code="10">
-              <i class="bi bi-volume-up-fill" aria-hidden="true"></i> Sonido
-            </button>
-            <button type="button" class="btn btn-sm tactile-btn" data-tactile-code="13">
-              <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> Giro 90° izq.
-            </button>
-            <button type="button" class="btn btn-sm tactile-btn" data-tactile-code="14">
-              <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Giro 90° der.
-            </button>
-            <button type="button" class="btn btn-sm tactile-btn" data-tactile-code="15">
-              <i class="bi bi-arrow-repeat" aria-hidden="true"></i> Vuelta 360°
-            </button>
-            <button type="button" class="btn btn-sm tactile-btn tactile-arm-btn" data-tactile-code="6">
-              <i class="bi bi-chevron-double-up" aria-hidden="true"></i> Subir brazo
-            </button>
-            <button type="button" class="btn btn-sm tactile-btn tactile-arm-btn" data-tactile-code="5">
-              <i class="bi bi-chevron-double-down" aria-hidden="true"></i> Bajar brazo
-            </button>
           </div>
         </div>
 
@@ -394,14 +394,14 @@
         </div>
 
         <!-- Guía Ilustrada de Gestos Sensoriales -->
-        <div class="plate-box legend-plate">
-          <div class="plate-head">
+        <details class="plate-box legend-plate legend-drawer">
+          <summary class="plate-head legend-drawer-summary">
             <span class="plate-title">
               <i class="bi bi-phone-vibrate" aria-hidden="true"></i>
               Guía de Movimientos Sensoriales
             </span>
-            <span class="small text-secondary">Mantén botón para mover</span>
-          </div>
+            <span class="small text-secondary">Ver / ocultar <i class="bi bi-chevron-down" aria-hidden="true"></i></span>
+          </summary>
           <div class="table-responsive legend-table-wrap">
             <table class="table table-dark table-sm align-middle mb-0">
               <thead>
@@ -418,7 +418,7 @@
               </tbody>
             </table>
           </div>
-        </div>
+        </details>
 
       </section>
     </div>

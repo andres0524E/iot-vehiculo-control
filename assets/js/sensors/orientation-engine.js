@@ -373,30 +373,40 @@ export function evaluar_orientacion(
   });
 
   const activos = [
-    ...(eje_pitch.estado === "ACTIVO" ? [{ eje: "Beta", simbolo: eje_pitch.simbolo }] : []),
-    ...(eje_roll.estado === "ACTIVO" ? [{ eje: "Gamma", simbolo: eje_roll.simbolo }] : []),
-    ...(eje_yaw.estado === "ACTIVO" ? [{ eje: "Alpha", simbolo: eje_yaw.simbolo }] : [])
+    ...(eje_pitch.estado === "ACTIVO"
+      ? [{ eje: "Beta", simbolo: eje_pitch.simbolo, fuerza: Math.abs(delta_beta) / act_orugas }]
+      : []),
+    ...(eje_roll.estado === "ACTIVO"
+      ? [{ eje: "Gamma", simbolo: eje_roll.simbolo, fuerza: Math.abs(delta_gamma) / act_orugas }]
+      : []),
+    ...(eje_yaw.estado === "ACTIVO"
+      ? [{ eje: "Alpha", simbolo: eje_yaw.simbolo, fuerza: Math.abs(delta_alpha) / act_cabina }]
+      : [])
   ];
 
-  // Regla 1: Conflicto simultáneo entre más de un eje -> DETENER prioritario
+  // Regla 1: Conflicto real solo cuando compiten >= 3 ejes o dos ejes con fuerza similar (>= 62% del dominante)
   if (activos.length > 1) {
-    return {
-      valido: true,
-      es_invalido: false,
-      es_neutral: false,
-      es_ambiguo: false,
-      es_prioritario: true,
-      conflicto: true,
-      simbolo: "CONFLICTO_EJES",
-      codigo: 9,
-      motivo: `Conflicto entre ejes (${activos.map((a) => a.eje).join(" + ")}) -> Detener seguro`,
-      metricas,
-      siguiente_estado: { ...siguiente_base, simbolo_activo: null }
-    };
+    activos.sort((a, b) => b.fuerza - a.fuerza);
+    const ratio_segundo = activos[1].fuerza / Math.max(0.001, activos[0].fuerza);
+    if (activos.length >= 3 || ratio_segundo >= 0.62) {
+      return {
+        valido: true,
+        es_invalido: false,
+        es_neutral: false,
+        es_ambiguo: false,
+        es_prioritario: true,
+        conflicto: true,
+        simbolo: "CONFLICTO_EJES",
+        codigo: 9,
+        motivo: `Conflicto entre ejes (${activos.map((a) => a.eje).join(" + ")}) -> Detener seguro`,
+        metricas,
+        siguiente_estado: { ...siguiente_base, simbolo_activo: null }
+      };
+    }
   }
 
-  // Regla 2: Un solo eje activo claramente identificado
-  if (activos.length === 1) {
+  // Regla 2: Un eje activo claramente dominante
+  if (activos.length >= 1) {
     const mapa_codigos = {
       INCLINAR_ADELANTE: 1,
       INCLINAR_ATRAS: 2,

@@ -365,6 +365,63 @@ test("13. Postura vertical (iPhone ~86°) sin bloqueo gimbal ni deriva lateral e
   return `RuidoGamma=${ruido_gamma.metricas.delta_gamma}°, AtrasGimbal=${atras_gimbal.metricas.delta_beta}°, DerVert=${der_vert.metricas.delta_gamma}°`;
 });
 
+test("14. Arbitraje por eje dominante (retroceso con leve inclinación) y sacudida iOS Safari invertida", () => {
+  // Retroceso claro (+30°) con leve ladeo (+17°) -> gana eje dominante Beta (RETROCEDER cód 2) sin falso conflicto
+  const ret_con_ladeo = evaluar_orientacion(
+    { alpha: 10, beta: 65, gamma: 19, screen_angle: 0, timestamp_ms: 1600 },
+    cal_estandar,
+    ori_cfg,
+    null,
+    1600
+  );
+  assert.equal(ret_con_ladeo.simbolo, "INCLINAR_ATRAS");
+  assert.equal(ret_con_ladeo.codigo, 2);
+  assert.equal(ret_con_ladeo.conflicto, false);
+
+  // Sacudida hacia arriba en iPhone Safari (reposo con gravedad -9.81, luego impulso -7.5 y freno +3.5 a 80 ms)
+  const ori = { beta: 0, gamma: 0 };
+  const s0 = evaluar_sacudida(
+    {
+      acceleration: { x: 0, y: 0, z: 0 },
+      accelerationIncludingGravity: { x: 0, y: 0, z: -9.81 },
+      timestamp_ms: 1950
+    },
+    ori,
+    config.sacudida,
+    null,
+    1950
+  );
+  const s1 = evaluar_sacudida(
+    {
+      acceleration: { x: 0, y: 0, z: -7.5 },
+      accelerationIncludingGravity: { x: 0, y: 0, z: -17.31 },
+      timestamp_ms: 2000
+    },
+    ori,
+    config.sacudida,
+    s0.siguiente_estado,
+    2000
+  );
+  assert.equal(s1.en_reconocimiento, true);
+
+  const s2 = evaluar_sacudida(
+    {
+      acceleration: { x: 0, y: 0, z: 3.5 },
+      accelerationIncludingGravity: { x: 0, y: 0, z: -6.31 },
+      timestamp_ms: 2080
+    },
+    ori,
+    config.sacudida,
+    s1.siguiente_estado,
+    2080
+  );
+  assert.equal(s2.detectado, true);
+  assert.equal(s2.simbolo, "SACUDIDA_ARRIBA");
+  assert.equal(s2.codigo, 6);
+
+  return `Dominante=${ret_con_ladeo.simbolo}(${ret_con_ladeo.codigo}), SacudidaIOS=${s2.simbolo}(${s2.codigo})`;
+});
+
 for (const t of tests_pendientes) {
   if (await runTest(t.nombre, t.fn)) aprobadas += 1;
 }

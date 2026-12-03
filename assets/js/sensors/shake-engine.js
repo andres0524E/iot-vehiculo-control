@@ -154,6 +154,7 @@ export function evaluar_sacudida(
     direccion_inicial: null,
     inicio_impulso_ms: 0,
     bloqueado_hasta_ms: 0,
+    signo_eje_z: 1,
     gravedad: { x: 0, y: 0, z: 9.81, muestras: 0 }
   };
 
@@ -164,7 +165,26 @@ export function evaluar_sacudida(
     : 0;
 
   const est_lin = estimar_aceleracion_lineal(muestra_motion, cfg_shake, prev.gravedad);
-  const base_state = { ...prev, gravedad: est_lin.siguiente_gravedad };
+  const ori_ref =
+    orientacion && es_numero_finito(orientacion.beta) && es_numero_finito(orientacion.gamma)
+      ? orientacion
+      : null;
+
+  let signo_eje_z = prev.signo_eje_z || 1;
+  if (
+    prev.fase === "REPOSO" &&
+    ori_ref &&
+    vector_valido(muestra_motion?.accelerationIncludingGravity)
+  ) {
+    const acc_g = muestra_motion.accelerationIncludingGravity;
+    const u_vec = calcular_vector_arriba_dispositivo(ori_ref.beta, ori_ref.gamma);
+    const g_dot_u = Number(acc_g.x) * u_vec.x + Number(acc_g.y) * u_vec.y + Number(acc_g.z) * u_vec.z;
+    if (Math.abs(g_dot_u) >= 6.5 && Math.abs(g_dot_u) <= 13.0) {
+      signo_eje_z = g_dot_u < 0 ? -1 : 1;
+    }
+  }
+
+  const base_state = { ...prev, signo_eje_z, gravedad: est_lin.siguiente_gravedad };
 
   if (!est_lin.fiable || !est_lin.lineal) {
     return {
@@ -188,11 +208,6 @@ export function evaluar_sacudida(
     };
   }
 
-  const ori_ref =
-    orientacion && es_numero_finito(orientacion.beta) && es_numero_finito(orientacion.gamma)
-      ? orientacion
-      : null;
-
   if (!ori_ref) {
     return {
       detectado: false,
@@ -210,7 +225,7 @@ export function evaluar_sacudida(
     };
   }
 
-  const signo_sac = cfg_shake.invertir_sacudida ? -1 : 1;
+  const signo_sac = (cfg_shake.invertir_sacudida ? -1 : 1) * signo_eje_z;
   const a_vert_raw = proyectar_aceleracion_vertical_mundo(est_lin.lineal, ori_ref);
   const a_vert = a_vert_raw !== null ? Number((a_vert_raw * signo_sac).toFixed(3)) : null;
 
