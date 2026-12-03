@@ -18,12 +18,12 @@ export const sensor_config = {
   },
 
   sacudida: {
-    umbral_ms2: 3.0,
+    umbral_ms2: 3.4,
     factor_frenado: 0.30,
     ventana_min_ms: 25,
     ventana_max_ms: 400,
     bloqueo_ms: 800,
-    pulso_simulado_ms: 500,
+    pulso_simulado_ms: 1200,
     alpha_gravedad: 0.85,
     min_muestras_gravedad: 5,
     gravedad_min_ms2: 7.5,
@@ -120,7 +120,7 @@ export const sensor_config = {
     SACUDIDA_ARRIBA: {
       simbolo: "SACUDIDA_ARRIBA",
       etiqueta: "Subir brazo",
-      postura_corta: "Sacudida vertical rápida arriba (pulso 500 ms)",
+      postura_corta: "Subir el teléfono recto arriba como elevador sin inclinar (pulso 1.2 s)",
       eje: "Aceleración Z+",
       codigo: 6,
       nombre_comando: "Subir brazo"
@@ -128,7 +128,7 @@ export const sensor_config = {
     SACUDIDA_ABAJO: {
       simbolo: "SACUDIDA_ABAJO",
       etiqueta: "Bajar brazo",
-      postura_corta: "Sacudida vertical rápida abajo (pulso 500 ms)",
+      postura_corta: "Bajar el teléfono recto abajo como elevador sin inclinar (pulso 1.2 s)",
       eje: "Aceleración Z-",
       codigo: 5,
       nombre_comando: "Bajar brazo"

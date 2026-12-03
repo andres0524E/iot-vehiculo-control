@@ -468,9 +468,15 @@ export class SensorViewController {
       this.cmd_controller.confirmacion_estable_ms = v;
     });
     document.getElementById("sns-cfg-shake-ms2")?.addEventListener("change", (e) => {
-      const v = Math.max(1.5, Math.min(15, Number(e.target.value) || 3));
+      const v = Math.max(1.5, Math.min(15, Number(e.target.value) || 3.4));
       e.target.value = String(v);
       config.sacudida.umbral_ms2 = v;
+    });
+    document.getElementById("sns-cfg-pulse-ms")?.addEventListener("change", (e) => {
+      const v = Math.max(400, Math.min(3000, Number(e.target.value) || 1200));
+      e.target.value = String(v);
+      config.sacudida.pulso_simulado_ms = v;
+      this.cmd_controller.pulso_simulado_ms = v;
     });
     document.getElementById("sns-cfg-inv-pitch")?.addEventListener("change", (e) => {
       config.orientacion.invertir_inclinacion = e.target.checked;

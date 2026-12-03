@@ -550,6 +550,66 @@ test("16. Recuperación SensorManager para armar AWS, prioridad sacudida sobre c
   return `Estados=${eventos_estado.join("->")}, Shake=[${enviados.join(",")}], Cabina=[${pal_izq.codigo},${pal_der.codigo}]`;
 });
 
+test("17. Pulso de brazo 1200 ms y bloqueo de avance/retroceso durante y tras movimiento vertical", async () => {
+  assert.equal(config.sacudida.pulso_simulado_ms, 1200);
+  const enviados = [];
+  const ctrl = new CommandController({
+    async enviar_comando(id_comando) {
+      enviados.push(id_comando);
+      return { http_status: 201, comando: `CMD_${id_comando}`, codigo: id_comando, id_historial: enviados.length };
+    }
+  });
+  ctrl.iniciar();
+  assert.equal(ctrl.pulso_simulado_ms, 1200);
+  ctrl.establecer_disponibilidad_red({ api: true, ws: true });
+  ctrl.establecer_sensores_activos(true);
+  assert.equal(ctrl.establecer_armado(true), true);
+
+  ctrl.establecer_habilitacion_mantenida(true);
+  const neutral = { valido: true, es_invalido: false, es_neutral: true, es_ambiguo: false, conflicto: false, simbolo: "NEUTRAL", codigo: 9 };
+  const adelante = { valido: true, es_invalido: false, es_neutral: false, es_ambiguo: false, conflicto: false, simbolo: "INCLINAR_ADELANTE", codigo: 1 };
+
+  ctrl.actualizar({ orientacion_eval: neutral }, 1000);
+  assert.equal(ctrl.requiere_neutral, false);
+
+  // Inclinación con aceleración vertical en curso (elevador >= 1.8 m/s²) NO debe disparar Avanzar
+  ctrl.actualizar(
+    {
+      orientacion_eval: adelante,
+      sacudida_eval: { a_vertical_mundo: 2.2, bloqueado: false, en_reconocimiento: false, detectado: false }
+    },
+    1100
+  );
+  ctrl.actualizar(
+    {
+      orientacion_eval: adelante,
+      sacudida_eval: { a_vertical_mundo: 2.2, bloqueado: false, en_reconocimiento: false, detectado: false }
+    },
+    1400
+  );
+  assert.deepEqual(enviados, []);
+
+  // Sacudida arriba a t=2000 fija ventana post-sacudida (2000 + 1200 + 350 = 3550 ms)
+  ctrl.actualizar(
+    {
+      orientacion_eval: neutral,
+      sacudida_eval: { en_reconocimiento: false, detectado: true, simbolo: "SACUDIDA_ARRIBA", codigo: 6, motivo: "Sacudida arriba" }
+    },
+    2000
+  );
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(enviados, [6]);
+  ctrl._limpiar_pulso_sacudida();
+
+  // Dentro de la ventana de gracia (t=3100..3400 < 3550 ms), volver a neutral e inclinarse levemente NO dispara Avanzar
+  ctrl.actualizar({ orientacion_eval: neutral, sacudida_eval: { a_vertical_mundo: 0.2, bloqueado: false } }, 3000);
+  ctrl.actualizar({ orientacion_eval: adelante, sacudida_eval: { a_vertical_mundo: 0.2, bloqueado: false } }, 3100);
+  ctrl.actualizar({ orientacion_eval: adelante, sacudida_eval: { a_vertical_mundo: 0.2, bloqueado: false } }, 3400);
+  assert.deepEqual(enviados, [6]);
+
+  return `Pulso=${ctrl.pulso_simulado_ms}ms, BloqueoVerticalOK=[${enviados.join(",")}]`;
+});
+
 for (const t of tests_pendientes) {
   if (await runTest(t.nombre, t.fn)) aprobadas += 1;
 }
