@@ -48,7 +48,7 @@ export class CommandController {
     this.cooldown_transicion_ms = Number(config.control_seguro.cooldown_transicion_ms) || 450;
     this.confirmacion_neutral_ms = Number(config.control_seguro.confirmacion_neutral_ms) || 160;
     this.debounce_tactil_ms = Number(config.control_seguro.debounce_tactil_ms) || 350;
-    this.pulso_simulado_ms = Number(config.sacudida.pulso_simulado_ms) || 1200;
+    this.pulso_simulado_ms = Number(config.sacudida.pulso_simulado_ms) || 2000;
 
     this.api_disponible = false;
     this.ws_disponible = false;
@@ -58,6 +58,7 @@ export class CommandController {
     this.habilitacion_mantenida = false;
     this.requiere_neutral = true;
     this.pausa_orientacion_hasta_ms = 0;
+    this.ultimo_mov_vertical_ms = -Infinity;
 
     // Filtro de confirmación de orientación y márgenes anti-rebote
     this.simbolo_candidato = null;
@@ -72,6 +73,7 @@ export class CommandController {
     this.ultimo_codigo_activo = 9;
     this.movimiento_no_stop_activo = false;
     this.timer_pulso_sacudida = null;
+    this.pulso_sacudida_activo = false;
 
     // Secuencia monotónica HTTP para ignorar respuestas tardías tras STOP/fallo
     this.secuencia_peticion = 0;
@@ -122,6 +124,7 @@ export class CommandController {
     this._reiniciar_filtros_temporales();
     this.requiere_neutral = true;
     this.pausa_orientacion_hasta_ms = 0;
+    this.ultimo_mov_vertical_ms = -Infinity;
     this._notificar_habilitacion();
     return this.ejecutar_detener_prioritario(motivo);
   }
@@ -248,6 +251,7 @@ export class CommandController {
       this._reiniciar_filtros_temporales();
       this.requiere_neutral = true;
       this.pausa_orientacion_hasta_ms = 0;
+      this.ultimo_mov_vertical_ms = -Infinity;
       this._notificar_habilitacion();
       if (this.movimiento_no_stop_activo || this.ultimo_codigo_activo !== 9) {
         this.ejecutar_detener_prioritario("Habilitación mantenida liberada");
@@ -270,6 +274,7 @@ export class CommandController {
     this.habilitacion_mantenida = false;
     this.requiere_neutral = true;
     this.pausa_orientacion_hasta_ms = 0;
+    this.ultimo_mov_vertical_ms = -Infinity;
     this._reiniciar_filtros_temporales();
     this._notificar_habilitacion();
 
@@ -305,8 +310,20 @@ export class CommandController {
       return;
     }
 
-    // 2. Actualizar bloqueo por neutralidad cuando el usuario regresa el teléfono al centro
-    if (this.requiere_neutral && orientacion_eval?.es_neutral && !sacudida_eval?.en_reconocimiento) {
+    const a_vert_abs = Math.abs(Number(sacudida_eval?.a_vertical_mundo) || 0);
+    if (a_vert_abs >= 1.2) {
+      this.ultimo_mov_vertical_ms = ahora_ms;
+    }
+
+    // 2. Actualizar bloqueo por neutralidad solo cuando ya concluyó el pulso/frenado de sacudida
+    const en_bloqueo_post_sacudida =
+      this.pulso_sacudida_activo ||
+      this.timer_pulso_sacudida !== null ||
+      Boolean(sacudida_eval?.en_reconocimiento) ||
+      Boolean(sacudida_eval?.bloqueado) ||
+      ahora_ms < this.pausa_orientacion_hasta_ms;
+
+    if (this.requiere_neutral && orientacion_eval?.es_neutral && !en_bloqueo_post_sacudida) {
       this.requiere_neutral = false;
       this._notificar_habilitacion();
     }
@@ -319,7 +336,7 @@ export class CommandController {
     }
 
     // 4. Pulso activo o reconocimiento de sacudida vertical suspende inclinación/conflicto (Punto 5.4)
-    if (this.timer_pulso_sacudida !== null) {
+    if (this.pulso_sacudida_activo || this.timer_pulso_sacudida !== null) {
       return;
     }
 
@@ -329,7 +346,7 @@ export class CommandController {
       return;
     }
 
-    // 5. Sacudida vertical confirmada (primera fase + frenado) -> pulso simulado 1200 ms -> DETENER
+    // 5. Sacudida vertical confirmada (primera fase + frenado) -> pulso simulado 2000 ms -> DETENER
     if (sacudida_eval?.detectado && sacudida_eval.codigo) {
       if (this.requiere_neutral) {
         this.on_log?.("WARN", "Sacudida ignorada: lleva el teléfono a neutral antes de volver a mover.");
@@ -337,7 +354,8 @@ export class CommandController {
       }
       this._reiniciar_filtros_temporales();
       this.requiere_neutral = true;
-      this.pausa_orientacion_hasta_ms = ahora_ms + this.pulso_simulado_ms + 350;
+      this.pulso_sacudida_activo = true;
+      this.pausa_orientacion_hasta_ms = ahora_ms + this.pulso_simulado_ms + 900;
       this._notificar_habilitacion();
       this.on_progreso_estabilidad?.(100, sacudida_eval.simbolo);
 
@@ -401,8 +419,12 @@ export class CommandController {
     }
 
     // Evita disparar inclinaciones de avance/retroceso durante movimiento vertical o recién terminada una sacudida
-    const a_vert_abs = Math.abs(Number(sacudida_eval?.a_vertical_mundo) || 0);
-    if (a_vert_abs >= 1.8 || sacudida_eval?.bloqueado || ahora_ms < this.pausa_orientacion_hasta_ms) {
+    if (
+      a_vert_abs >= 1.2 ||
+      ahora_ms - this.ultimo_mov_vertical_ms < 450 ||
+      sacudida_eval?.bloqueado ||
+      ahora_ms < this.pausa_orientacion_hasta_ms
+    ) {
       this._reiniciar_filtros_temporales();
       this.on_progreso_estabilidad?.(0, orientacion_eval.simbolo);
       return;
@@ -474,19 +496,29 @@ export class CommandController {
 
   async _despachar_pulso_sacudida(sacudida_eval) {
     this._limpiar_pulso_sacudida();
+    this.pulso_sacudida_activo = true;
     await this._despachar_transicion_confirmada({
       simbolo: sacudida_eval.simbolo,
       codigo: sacudida_eval.codigo,
       motivo: sacudida_eval.motivo
     });
 
+    if (!this.pulso_sacudida_activo || !this.habilitacion_mantenida) {
+      return;
+    }
+
     this.timer_pulso_sacudida = setTimeout(() => {
       this.timer_pulso_sacudida = null;
+      this.pulso_sacudida_activo = false;
+      this.requiere_neutral = true;
+      this.pausa_orientacion_hasta_ms = performance.now() + 700;
+      this._notificar_habilitacion();
       this.ejecutar_detener_prioritario(`Fin de pulso de sacudida (${this.pulso_simulado_ms} ms)`);
     }, this.pulso_simulado_ms);
   }
 
   _limpiar_pulso_sacudida() {
+    this.pulso_sacudida_activo = false;
     if (this.timer_pulso_sacudida !== null) {
       clearTimeout(this.timer_pulso_sacudida);
       this.timer_pulso_sacudida = null;

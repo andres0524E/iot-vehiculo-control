@@ -550,17 +550,18 @@ test("16. Recuperación SensorManager para armar AWS, prioridad sacudida sobre c
   return `Estados=${eventos_estado.join("->")}, Shake=[${enviados.join(",")}], Cabina=[${pal_izq.codigo},${pal_der.codigo}]`;
 });
 
-test("17. Pulso de brazo 1200 ms y bloqueo de avance/retroceso durante y tras movimiento vertical", async () => {
-  assert.equal(config.sacudida.pulso_simulado_ms, 1200);
+test("17. Pulso de brazo 2000 ms protegido durante latencia HTTP y bloqueo de avance/retroceso al sacudir", async () => {
+  assert.equal(config.sacudida.pulso_simulado_ms, 2000);
   const enviados = [];
   const ctrl = new CommandController({
     async enviar_comando(id_comando) {
+      await new Promise((r) => setTimeout(r, 220));
       enviados.push(id_comando);
       return { http_status: 201, comando: `CMD_${id_comando}`, codigo: id_comando, id_historial: enviados.length };
     }
   });
   ctrl.iniciar();
-  assert.equal(ctrl.pulso_simulado_ms, 1200);
+  assert.equal(ctrl.pulso_simulado_ms, 2000);
   ctrl.establecer_disponibilidad_red({ api: true, ws: true });
   ctrl.establecer_sensores_activos(true);
   assert.equal(ctrl.establecer_armado(true), true);
@@ -572,24 +573,24 @@ test("17. Pulso de brazo 1200 ms y bloqueo de avance/retroceso durante y tras mo
   ctrl.actualizar({ orientacion_eval: neutral }, 1000);
   assert.equal(ctrl.requiere_neutral, false);
 
-  // Inclinación con aceleración vertical en curso (elevador >= 1.8 m/s²) NO debe disparar Avanzar
+  // Aceleración vertical suave (1.5 m/s²) bloquea Avanzar durante y hasta 450 ms después
   ctrl.actualizar(
     {
       orientacion_eval: adelante,
-      sacudida_eval: { a_vertical_mundo: 2.2, bloqueado: false, en_reconocimiento: false, detectado: false }
+      sacudida_eval: { a_vertical_mundo: 1.5, bloqueado: false, en_reconocimiento: false, detectado: false }
     },
     1100
   );
   ctrl.actualizar(
     {
       orientacion_eval: adelante,
-      sacudida_eval: { a_vertical_mundo: 2.2, bloqueado: false, en_reconocimiento: false, detectado: false }
+      sacudida_eval: { a_vertical_mundo: 0.2, bloqueado: false, en_reconocimiento: false, detectado: false }
     },
     1400
   );
   assert.deepEqual(enviados, []);
 
-  // Sacudida arriba a t=2000 fija ventana post-sacudida (2000 + 1200 + 350 = 3550 ms)
+  // Regresión condición de carrera HTTP (>160 ms): pulso activo no se cancela por neutral mientras POST está en vuelo
   ctrl.actualizar(
     {
       orientacion_eval: neutral,
@@ -597,17 +598,26 @@ test("17. Pulso de brazo 1200 ms y bloqueo de avance/retroceso durante y tras mo
     },
     2000
   );
-  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(ctrl.pulso_sacudida_activo, true);
+  assert.equal(ctrl.requiere_neutral, true);
+
+  ctrl.actualizar({ orientacion_eval: neutral, sacudida_eval: { a_vertical_mundo: 0.1, bloqueado: false } }, 2020);
+  ctrl.actualizar({ orientacion_eval: neutral, sacudida_eval: { a_vertical_mundo: 0.1, bloqueado: false } }, 2200);
+  assert.equal(ctrl.requiere_neutral, true);
+  assert.equal(ctrl.pulso_sacudida_activo, true);
+
+  await new Promise((r) => setTimeout(r, 250));
   assert.deepEqual(enviados, [6]);
+  assert.notEqual(ctrl.timer_pulso_sacudida, null);
   ctrl._limpiar_pulso_sacudida();
 
-  // Dentro de la ventana de gracia (t=3100..3400 < 3550 ms), volver a neutral e inclinarse levemente NO dispara Avanzar
-  ctrl.actualizar({ orientacion_eval: neutral, sacudida_eval: { a_vertical_mundo: 0.2, bloqueado: false } }, 3000);
-  ctrl.actualizar({ orientacion_eval: adelante, sacudida_eval: { a_vertical_mundo: 0.2, bloqueado: false } }, 3100);
-  ctrl.actualizar({ orientacion_eval: adelante, sacudida_eval: { a_vertical_mundo: 0.2, bloqueado: false } }, 3400);
+  // Ventana post-sacudida (2000 + 2000 + 900 = 4900 ms): inclinación residual no dispara Avanzar
+  ctrl.actualizar({ orientacion_eval: neutral, sacudida_eval: { a_vertical_mundo: 0.1, bloqueado: false } }, 4100);
+  ctrl.actualizar({ orientacion_eval: adelante, sacudida_eval: { a_vertical_mundo: 0.1, bloqueado: false } }, 4200);
+  ctrl.actualizar({ orientacion_eval: adelante, sacudida_eval: { a_vertical_mundo: 0.1, bloqueado: false } }, 4550);
   assert.deepEqual(enviados, [6]);
 
-  return `Pulso=${ctrl.pulso_simulado_ms}ms, BloqueoVerticalOK=[${enviados.join(",")}]`;
+  return `Pulso=${ctrl.pulso_simulado_ms}ms, RaceHTTP_OK=[${enviados.join(",")}]`;
 });
 
 for (const t of tests_pendientes) {

@@ -39,7 +39,7 @@ export const config = {
     ventana_min_ms: 25,
     ventana_max_ms: 400,
     bloqueo_ms: 800,
-    pulso_simulado_ms: 1200,
+    pulso_simulado_ms: 2000,
     alpha_gravedad: 0.85,
     min_muestras_gravedad: 5,
     gravedad_min_ms2: 7.5,
@@ -150,7 +150,7 @@ export const config = {
     SACUDIDA_ARRIBA: {
       simbolo: "SACUDIDA_ARRIBA",
       etiqueta: "Subir brazo",
-      postura_corta: "Subir el teléfono recto arriba como elevador sin inclinar (pulso 1.2 s)",
+      postura_corta: "Subir el teléfono hacia arriba con un golpe seco (pulso 2.0 s)",
       eje: "Aceleración Z+",
       codigo: 6,
       nombre_comando: "Subir brazo"
@@ -158,7 +158,7 @@ export const config = {
     SACUDIDA_ABAJO: {
       simbolo: "SACUDIDA_ABAJO",
       etiqueta: "Bajar brazo",
-      postura_corta: "Bajar el teléfono recto abajo como elevador sin inclinar (pulso 1.2 s)",
+      postura_corta: "Bajar el teléfono hacia abajo con un golpe seco (pulso 2.0 s)",
       eje: "Aceleración Z-",
       codigo: 5,
       nombre_comando: "Bajar brazo"

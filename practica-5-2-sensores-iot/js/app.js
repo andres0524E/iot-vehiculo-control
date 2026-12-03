@@ -529,7 +529,7 @@ document.getElementById("cfg-shake-ms2")?.addEventListener("change", (e) => {
   config.sacudida.umbral_ms2 = v;
 });
 document.getElementById("cfg-pulse-ms")?.addEventListener("change", (e) => {
-  const v = Math.max(400, Math.min(3000, Number(e.target.value) || 1200));
+  const v = Math.max(400, Math.min(4000, Number(e.target.value) || 2000));
   e.target.value = String(v);
   config.sacudida.pulso_simulado_ms = v;
   cmd_controller.pulso_simulado_ms = v;
