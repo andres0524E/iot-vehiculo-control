@@ -175,6 +175,40 @@ export function capturar_calibracion_neutral(muestra) {
   };
 }
 
+/**
+ * Re-centra únicamente el rumbo horizontal (Alpha) manteniendo la inclinación vertical calibrada.
+ */
+export function recalibrar_rumbo_alpha(calibracion, muestra) {
+  if (
+    !calibracion?.calibrado ||
+    !muestra ||
+    !es_numero_finito(muestra.alpha) ||
+    !es_numero_finito(muestra.beta) ||
+    !es_numero_finito(muestra.gamma)
+  ) {
+    return calibracion;
+  }
+
+  const screen_angle = Number(muestra.screen_angle) || 0;
+  const ref_actual = construir_referencia_calibracion(
+    Number(muestra.alpha),
+    Number(muestra.beta),
+    Number(muestra.gamma),
+    screen_angle
+  );
+
+  if (ref_actual.heading_deg === null) {
+    return calibracion;
+  }
+
+  return {
+    ...calibracion,
+    alpha: Number(Number(muestra.alpha).toFixed(2)),
+    d_fwd: ref_actual.d_fwd,
+    heading_deg: ref_actual.heading_deg
+  };
+}
+
 function evaluar_eje_con_histeresis({
   valor,
   zona_muerta,
@@ -384,11 +418,11 @@ export function evaluar_orientacion(
       : [])
   ];
 
-  // Regla 1: Conflicto real solo cuando compiten >= 3 ejes o dos ejes con fuerza similar (>= 62% del dominante)
+  // Regla 1: Conflicto real solo cuando compiten >= 3 ejes o dos ejes con fuerza similar (>= 78% del dominante)
   if (activos.length > 1) {
     activos.sort((a, b) => b.fuerza - a.fuerza);
     const ratio_segundo = activos[1].fuerza / Math.max(0.001, activos[0].fuerza);
-    if (activos.length >= 3 || ratio_segundo >= 0.62) {
+    if (activos.length >= 3 || ratio_segundo >= 0.78) {
       return {
         valido: true,
         es_invalido: false,

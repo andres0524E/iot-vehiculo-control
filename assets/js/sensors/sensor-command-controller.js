@@ -13,6 +13,8 @@ export const ESTADOS_CONTROL = {
   ERROR: "ERROR"
 };
 
+const CODIGOS_PULSO_AUXILIAR = new Set([10, 11, 13, 14, 15]);
+
 export class SensorCommandController {
   constructor(api_client, callbacks = {}) {
     this.api = api_client;
@@ -95,7 +97,12 @@ export class SensorCommandController {
   }
 
   obtener_comando_por_codigo(codigo) {
-    return this.mapa_por_codigo.get(Number(codigo)) || null;
+    const cod = Number(codigo);
+    return (
+      this.mapa_por_codigo.get(cod) ||
+      config.catalogo_respaldo.find((c) => Number(c.codigo) === cod) ||
+      null
+    );
   }
 
   iniciar() {
@@ -511,9 +518,11 @@ export class SensorCommandController {
       return;
     }
 
-    this.ultimo_simbolo_confirmado = transicion.simbolo;
-    this.ultimo_codigo_activo = codigo;
-    this.movimiento_no_stop_activo = codigo !== 9;
+    if (!CODIGOS_PULSO_AUXILIAR.has(codigo)) {
+      this.ultimo_simbolo_confirmado = transicion.simbolo;
+      this.ultimo_codigo_activo = codigo;
+      this.movimiento_no_stop_activo = codigo !== 9;
+    }
 
     if (this.modo_local) {
       this._establecer_estado(ESTADOS_CONTROL.LOCAL, `Simulación local: ${cmd.nombre} (cód ${cmd.codigo})`);

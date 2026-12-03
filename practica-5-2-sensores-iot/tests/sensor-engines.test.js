@@ -4,6 +4,7 @@ import {
   diferencia_angular_circular,
   normalizar_orientacion_pantalla,
   capturar_calibracion_neutral,
+  recalibrar_rumbo_alpha,
   evaluar_orientacion
 } from "../js/orientation-engine.js";
 import {
@@ -420,6 +421,50 @@ test("14. Arbitraje por eje dominante (retroceso con leve inclinación) y sacudi
   assert.equal(s2.codigo, 6);
 
   return `Dominante=${ret_con_ladeo.simbolo}(${ret_con_ladeo.codigo}), SacudidaIOS=${s2.simbolo}(${s2.codigo})`;
+});
+
+test("15. Re-cero de Alpha al pulsar, sacudida rápida (45 ms / 4.5 m/s²) y táctil Sonido/LED sin STOP espurio", async () => {
+  // a) Re-cero Alpha mantiene beta calibrada pero centra nuevo rumbo (evita falsos conflictos de cabina)
+  const cal_ini = capturar_calibracion_neutral({ alpha: 20, beta: 80, gamma: 0, screen_angle: 0, timestamp_ms: 100 });
+  const cal_recentrada = recalibrar_rumbo_alpha(cal_ini, { alpha: 110, beta: 80, gamma: 0, screen_angle: 0 });
+  const centrado = evaluar_orientacion({ alpha: 110, beta: 80, gamma: 0, screen_angle: 0, timestamp_ms: 200 }, cal_recentrada, ori_cfg, null, 200);
+  assert.equal(centrado.simbolo, "NEUTRAL");
+  assert.equal(centrado.metricas.delta_alpha, 0);
+
+  const cab_izq = evaluar_orientacion({ alpha: 136, beta: 80, gamma: 0, screen_angle: 0, timestamp_ms: 250 }, cal_recentrada, ori_cfg, null, 250);
+  const cab_der = evaluar_orientacion({ alpha: 84, beta: 80, gamma: 0, screen_angle: 0, timestamp_ms: 300 }, cal_recentrada, ori_cfg, null, 300);
+  assert.equal(cab_izq.codigo, 3);
+  assert.equal(cab_der.codigo, 4);
+
+  // b) Sacudida rápida (4.5 m/s², frenado a 45 ms) -> SUBIR_BRAZO (6)
+  const f1 = evaluar_sacudida({ acceleration: { x: 0, y: 0, z: 4.5 }, timestamp_ms: 1000 }, { beta: 0, gamma: 0 }, config.sacudida, null, 1000);
+  const f2 = evaluar_sacudida({ acceleration: { x: 0, y: 0, z: -2.5 }, timestamp_ms: 1045 }, { beta: 0, gamma: 0 }, config.sacudida, f1.siguiente_estado, 1045);
+  assert.equal(f2.detectado, true);
+  assert.equal(f2.codigo, 6);
+
+  // c) Botones táctiles Sonido (10) y Luz LED (11) envían sin provocar DETENER al volver a neutral ni soltar
+  const enviados = [];
+  const ctrl = new CommandController({
+    async enviar_comando(id_comando) {
+      enviados.push(id_comando);
+      return { http_status: 201, comando: `CMD_${id_comando}`, codigo: id_comando, id_historial: enviados.length };
+    }
+  });
+  ctrl.iniciar();
+  ctrl.establecer_disponibilidad_red({ api: true, ws: true });
+  ctrl.establecer_sensores_activos(true);
+  assert.equal(ctrl.establecer_armado(true), true);
+
+  await ctrl.ejecutar_comando_tactil(10, "Botón táctil (Sonido)");
+  await ctrl.ejecutar_comando_tactil(11, "Botón táctil (Luz LED)");
+  assert.equal(ctrl.movimiento_no_stop_activo, false);
+
+  ctrl.establecer_habilitacion_mantenida(true);
+  ctrl.actualizar({ orientacion_eval: { valido: true, es_invalido: false, es_neutral: true, es_ambiguo: false, conflicto: false, simbolo: "NEUTRAL", codigo: 9 } }, 1500);
+  ctrl.establecer_habilitacion_mantenida(false);
+  assert.deepEqual(enviados, [10, 11]);
+
+  return `ReceroCab=[${cab_izq.codigo},${cab_der.codigo}], Shake45ms=${f2.codigo}, Tactil=[${enviados.join(",")}]`;
 });
 
 for (const t of tests_pendientes) {

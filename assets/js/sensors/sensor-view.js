@@ -6,6 +6,7 @@ import { SensorManager } from "./sensor-manager.js";
 import {
   es_numero_finito,
   capturar_calibracion_neutral,
+  recalibrar_rumbo_alpha,
   evaluar_orientacion
 } from "./orientation-engine.js";
 import { evaluar_sacudida } from "./shake-engine.js";
@@ -167,6 +168,8 @@ export class SensorViewController {
       {
         orientacion_eval: ev_ori,
         sacudida_eval: this.ultima_evaluacion_shake
+          ? { ...this.ultima_evaluacion_shake, detectado: false }
+          : null
       },
       ahora
     );
@@ -276,6 +279,15 @@ export class SensorViewController {
         try {
           btn_hold.setPointerCapture?.(e.pointerId);
         } catch (_err) {}
+        if (this.calibracion_actual?.calibrado && !this.sensor_manager.modo_simulacion) {
+          this.calibracion_actual = recalibrar_rumbo_alpha(this.calibracion_actual, this.ultima_muestra_orientacion);
+          if (this.estado_orientacion_previo?.filtrado) {
+            this.estado_orientacion_previo.filtrado.delta_alpha = 0;
+          }
+          if (es_numero_finito(this.ultima_muestra_orientacion?.alpha)) {
+            this._procesar_orientacion({ ...this.ultima_muestra_orientacion, timestamp_ms: performance.now() });
+          }
+        }
         this.cmd_controller.establecer_habilitacion_mantenida(true);
       };
       const soltar_hold = (e) => {

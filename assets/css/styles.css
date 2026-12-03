@@ -4618,6 +4618,13 @@ body[data-role="invitado"] #vehicle-meta {
   color: #a6ffea !important;
 }
 
+#panel-sensor .tactile-btn.is-pressed-ok {
+  border-color: #ffd873 !important;
+  background: linear-gradient(180deg, #6e4e10, #4d3507) !important;
+  color: #fff5d6 !important;
+  box-shadow: 0 0 10px rgba(255, 216, 115, 0.45);
+}
+
 #panel-sensor .lab-drawer {
   flex: none;
   background: #191a20;
@@ -4734,17 +4741,15 @@ body[data-role="invitado"] #vehicle-meta {
 }
 
 #panel-sensor .legend-plate {
-  flex: 1 1 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
+  display: block;
+  flex: 0 0 auto;
+  overflow: visible;
 }
 
 #panel-sensor .legend-table-wrap {
-  flex: 1 1 0;
-  min-height: 0;
-  max-height: 360px;
+  display: block;
+  height: auto;
+  max-height: 340px;
   overflow-y: auto;
   border: 2px solid #2b2c33;
   border-radius: 11px;
@@ -4754,11 +4759,12 @@ body[data-role="invitado"] #vehicle-meta {
 
 @media (min-width: 992px) {
   #panel-sensor .telemetry-column {
-    overflow: hidden;
+    overflow-y: auto;
+    scrollbar-width: thin;
   }
 
   #panel-sensor .legend-table-wrap {
-    max-height: 100%;
+    max-height: 380px;
   }
 }
 

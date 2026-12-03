@@ -12,6 +12,7 @@ import { SensorManager } from "./sensor-manager.js";
 import {
   es_numero_finito,
   capturar_calibracion_neutral,
+  recalibrar_rumbo_alpha,
   evaluar_orientacion
 } from "./orientation-engine.js";
 import { evaluar_sacudida } from "./shake-engine.js";
@@ -171,6 +172,8 @@ function procesar_orientacion(muestra) {
     {
       orientacion_eval: ev_ori,
       sacudida_eval: ultima_evaluacion_shake
+        ? { ...ultima_evaluacion_shake, detectado: false }
+        : null
     },
     ahora
   );
@@ -342,6 +345,15 @@ if (btn_hold) {
     try {
       btn_hold.setPointerCapture?.(e.pointerId);
     } catch (_err) {}
+    if (calibracion_actual?.calibrado && !sensor_manager.modo_simulacion) {
+      calibracion_actual = recalibrar_rumbo_alpha(calibracion_actual, ultima_muestra_orientacion);
+      if (estado_orientacion_previo?.filtrado) {
+        estado_orientacion_previo.filtrado.delta_alpha = 0;
+      }
+      if (es_numero_finito(ultima_muestra_orientacion?.alpha)) {
+        procesar_orientacion({ ...ultima_muestra_orientacion, timestamp_ms: performance.now() });
+      }
+    }
     cmd_controller.establecer_habilitacion_mantenida(true);
   };
   const soltar_hold = (e) => {

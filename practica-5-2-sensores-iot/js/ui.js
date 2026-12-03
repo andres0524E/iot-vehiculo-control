@@ -60,6 +60,10 @@ function nombre_amigable_simbolo(simbolo) {
   if (simbolo === "CONFLICTO_EJES") return "Conflicto de ejes (Detener)";
   if (simbolo === "DATOS_INVALIDOS" || simbolo === "DATOS_ATRASADOS") return "Sensor inválido (Detener)";
   if (simbolo === "DETENER_PRIORITARIO") return "Detener";
+  if (String(simbolo).startsWith("TACTIL_")) {
+    const cod = Number(String(simbolo).replace("TACTIL_", ""));
+    if (NOMBRES_AMIGABLES_CODIGO[cod]) return NOMBRES_AMIGABLES_CODIGO[cod];
+  }
   return config.mapa_gestos[simbolo]?.etiqueta || formatear_nombre_legible(simbolo);
 }
 
@@ -471,7 +475,14 @@ export class UiManager {
       CONFLICTO_EJES: "bi-exclamation-octagon-fill",
       DATOS_INVALIDOS: "bi-exclamation-triangle-fill",
       DATOS_ATRASADOS: "bi-exclamation-triangle-fill",
-      DETENER_PRIORITARIO: "bi-octagon-fill"
+      DETENER_PRIORITARIO: "bi-octagon-fill",
+      TACTIL_10: "bi-volume-up-fill",
+      TACTIL_11: "bi-lightbulb-fill",
+      TACTIL_5: "bi-chevron-double-down",
+      TACTIL_6: "bi-chevron-double-up",
+      TACTIL_13: "bi-arrow-counterclockwise",
+      TACTIL_14: "bi-arrow-clockwise",
+      TACTIL_15: "bi-arrow-repeat"
     };
 
     const es_stop =
@@ -513,6 +524,22 @@ export class UiManager {
           ? "Envío desactivado"
           : "Enviado a AWS";
       this.stage_req_meta.textContent = `${modo_txt} · ${formatear_hora_local()}`;
+    }
+    if (String(info.simbolo || "").startsWith("TACTIL_")) {
+      const btn = document.querySelector(`[data-tactile-code="${info.codigo}"]`);
+      if (btn) {
+        btn.classList.add("is-pressed-ok");
+        setTimeout(() => btn.classList.remove("is-pressed-ok"), 450);
+      }
+      this._actualizar_hud(100, info.simbolo);
+      if (this.hud_action_sub) {
+        this.hud_action_sub.textContent =
+          info.modo === "DESARMADO"
+            ? "Activa Enviar a AWS"
+            : info.modo === "LOCAL"
+            ? "Local"
+            : "Enviado";
+      }
     }
     this._resaltar_fila_gesto(info.simbolo, info.codigo);
   }

@@ -18,10 +18,10 @@ export const sensor_config = {
   },
 
   sacudida: {
-    umbral_ms2: 5.0,
+    umbral_ms2: 4.0,
     factor_frenado: 0.35,
-    ventana_min_ms: 60,
-    ventana_max_ms: 380,
+    ventana_min_ms: 35,
+    ventana_max_ms: 400,
     bloqueo_ms: 800,
     pulso_simulado_ms: 500,
     alpha_gravedad: 0.85,
