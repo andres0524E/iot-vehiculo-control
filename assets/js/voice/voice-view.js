@@ -1,0 +1,280 @@
+/**
+ * Controlador principal de la pestaña "Voz IA" integrado con el resto de la aplicación CONTROL.
+ */
+import { voice_config as config } from "./voice-config.js";
+import { AudioManager } from "./audio-manager.js";
+import { AiClient, validar_propuesta_ia, interpretar_texto_local } from "./ai-client.js";
+import { VoiceCommandController } from "./voice-command-controller.js";
+import { VoiceUiManager } from "./voice-ui.js";
+import { formatear_nombre_comando } from "../format-utils.js";
+import { mostrar_notificacion } from "../toast.js";
+
+export class VoiceViewController {
+  constructor(api_client, main_ui, callbacks = {}) {
+    this.api = api_client;
+    this.main_ui = main_ui;
+    this.on_rds_confirmado = callbacks.on_rds_confirmado || null;
+
+    this.voz_ui = new VoiceUiManager();
+    this.ai_client = new AiClient(config.voice_api_base_url);
+    this.ia_en_linea = false;
+
+    this.ai_client.establecer_proveedor_auth(() => this.api._construir_headers_auth());
+
+    this.cmd_controller = new VoiceCommandController(this.api, {
+      on_estado_sistema: (estado, detalle, flags) => {
+        this.voz_ui.actualizar_estado_sistema(estado, detalle, flags);
+      },
+      on_propuesta_cambio: (propuesta) => {
+        this.voz_ui.mostrar_propuesta(propuesta);
+      },
+      on_solicitud_comando: (info) => {
+        this.voz_ui.mostrar_comando_solicitado(info);
+      },
+      on_aceptacion_http: (info) => {
+        this.voz_ui.mostrar_aceptacion_http(info);
+        if (info.modo === "REMOTO" && this.main_ui) {
+          const nom_limpio = formatear_nombre_comando(info.comando);
+          this.main_ui.mostrar_estado_accion?.("aceptado", `Voz IA enviada: ${nom_limpio}`);
+          this.main_ui.reflejar_comando_visual?.(
+            { codigo: info.codigo, nombre: info.comando },
+            { alternar_toggles: !this.main_ui.ws_en_linea }
+          );
+        }
+      },
+      on_log: (tipo, msg) => {
+        this.voz_ui.registrar_consola(tipo, msg);
+      },
+      on_rds_confirmado: (ok, es_error_db = false) => {
+        this.on_rds_confirmado?.(ok, es_error_db);
+      }
+    });
+
+    this.audio_manager = new AudioManager({
+      on_estado_audio: (estado, texto) => {
+        this.voz_ui.actualizar_estado_audio(estado, texto, this.audio_manager.grabando);
+      },
+      on_nivel_onda: (samples) => {
+        this.voz_ui.dibujar_onda(samples);
+      },
+      on_grabacion_completa: async ({ blob, mime_type, duracion_s, bytes }) => {
+        this.voz_ui.registrar_consola(
+          "VOZ",
+          `Audio capturado (${duracion_s} s, ${(bytes / 1024).toFixed(1)} KB, ${mime_type}).`
+        );
+        await this._interpretar_con_ia({ tipo: "audio", blob, mime_type, duracion_s });
+      },
+      on_error: (msg) => {
+        this.voz_ui.mostrar_alerta_seguridad(msg, "warning");
+        mostrar_notificacion(msg, "warning", 4200);
+        this.cmd_controller.cancelar_propuesta(msg);
+      },
+      on_log: (tipo, msg) => {
+        this.voz_ui.registrar_consola(tipo, msg);
+      }
+    });
+  }
+
+  iniciar() {
+    this.voz_ui.renderizar_guia_frases();
+    this.cmd_controller.iniciar();
+    this._vincular_eventos();
+    this.verificar_salud_ia();
+    this.voz_ui.registrar_consola(
+      "INFO",
+      "Pestaña Voz IA iniciada en Modo Local y DESARMADO. Pulsa Grabar o usa texto de prueba."
+    );
+  }
+
+  configurar_catalogo(comandos) {
+    this.cmd_controller.configurar_catalogo(comandos);
+  }
+
+  establecer_disponibilidad_red(estado_red) {
+    this.cmd_controller.establecer_disponibilidad_red(estado_red);
+  }
+
+  establecer_bloqueo_invitado(bloqueado) {
+    this.cmd_controller.establecer_bloqueo_invitado(bloqueado);
+  }
+
+  procesar_evento_ws(payload) {
+    this.voz_ui.mostrar_evento_wss(payload);
+  }
+
+  ejecutar_detener_prioritario(motivo = "Detener prioritario (Voz IA)") {
+    this.audio_manager.cancelar_grabacion();
+    this.cmd_controller.detener(motivo);
+  }
+
+  al_salir_de_vista() {
+    this.audio_manager.cancelar_grabacion();
+    if (this.cmd_controller.armado && !this.cmd_controller.modo_local) {
+      this.cmd_controller.desarmar_por_fallo("Cambio de pestaña: envío por voz pausado", true);
+    } else {
+      this.cmd_controller.cancelar_propuesta("Cambio de pestaña: propuesta descartada");
+    }
+  }
+
+  async verificar_salud_ia() {
+    try {
+      const salud_ia = await this.ai_client.verificar_salud(4500);
+      this.ia_en_linea = true;
+      const gem = salud_ia?.proveedores?.gemini?.configurado;
+      const grq = salud_ia?.proveedores?.groq?.configurado;
+      const txt = gem && grq ? "Gemini + Groq listos" : gem ? "Gemini listo" : grq ? "Groq listo" : "Sin clave .env";
+      this.voz_ui.actualizar_indicador_ia(gem || grq ? "online" : "warning", txt);
+      this.cmd_controller.establecer_disponibilidad_red({ ia: Boolean(gem || grq) });
+    } catch (_err) {
+      this.ia_en_linea = false;
+      this.voz_ui.actualizar_indicador_ia("warning", "Sin servidor IA (Solo Local)");
+      this.cmd_controller.establecer_disponibilidad_red({ ia: false });
+    }
+  }
+
+  async _interpretar_con_ia({ tipo, blob = null, mime_type = "audio/webm", duracion_s = 1.0, texto = "" }) {
+    const proveedor = document.getElementById("voz-select-provider")?.value || "gemini";
+    this.cmd_controller.marcar_interpretando(proveedor);
+    this.voz_ui.mostrar_alerta_seguridad("");
+
+    try {
+      let raw_resp = null;
+      if (tipo === "texto") {
+        if (this.ia_en_linea) {
+          raw_resp = await this.ai_client.interpretar_texto({ texto, proveedor });
+        } else if (this.cmd_controller.modo_local) {
+          raw_resp = interpretar_texto_local(texto, this.cmd_controller.catalogo);
+          this.voz_ui.registrar_consola("INFO", "Modo Local sin servidor IA: texto interpretado con simulador local.");
+        } else {
+          throw new Error("Servicio auxiliar IA (/voice/interpret) sin conexión.");
+        }
+      } else {
+        if (!this.ia_en_linea) {
+          throw new Error(
+            "Servicio auxiliar IA (/voice/interpret) no detectado en EC2. Revisa URL IA en Opciones o prueba por texto en Modo Local."
+          );
+        }
+        raw_resp = await this.ai_client.interpretar_audio({ blob, mime_type, duracion_s, proveedor });
+      }
+
+      const validada = validar_propuesta_ia(raw_resp, this.cmd_controller.catalogo, config.control_seguro);
+      this.cmd_controller.recibir_propuesta(validada);
+      if (!validada.valido) {
+        this.voz_ui.mostrar_alerta_seguridad(validada.motivo, "warning");
+      }
+    } catch (error) {
+      const msg = error?.es_cuota
+        ? `Cuota gratuita agotada (HTTP 429) en ${proveedor}. Cambia de proveedor o espera unos segundos.`
+        : error?.message || "Error consultando el servicio auxiliar IA.";
+      this.voz_ui.mostrar_alerta_seguridad(msg, "danger");
+      this.voz_ui.registrar_consola("ERROR", msg);
+      if (this.cmd_controller.armado && !this.cmd_controller.modo_local) {
+        await this.cmd_controller.desarmar_por_fallo(msg, true);
+      } else {
+        this.cmd_controller.recibir_propuesta({ valido: false, transcripcion: texto || "", motivo: msg, proveedor });
+      }
+    }
+  }
+
+  _vincular_eventos() {
+    document.getElementById("voz-btn-record")?.addEventListener("click", async () => {
+      this.voz_ui.mostrar_alerta_seguridad("");
+      this.cmd_controller.marcar_grabando();
+      try {
+        await this.audio_manager.iniciar_grabacion();
+      } catch (err) {
+        this.cmd_controller.cancelar_propuesta(err.message);
+      }
+    });
+
+    document.getElementById("voz-btn-finish")?.addEventListener("click", () => {
+      this.audio_manager.finalizar_grabacion();
+    });
+
+    document.getElementById("voz-btn-cancel")?.addEventListener("click", () => {
+      this.audio_manager.cancelar_grabacion();
+      this.cmd_controller.cancelar_propuesta("Grabación cancelada");
+    });
+
+    document.getElementById("voz-btn-confirm-proposal")?.addEventListener("click", async () => {
+      await this.cmd_controller.confirmar_propuesta();
+    });
+
+    document.getElementById("voz-btn-cancel-proposal")?.addEventListener("click", () => {
+      this.cmd_controller.cancelar_propuesta("Propuesta descartada por el usuario");
+    });
+
+    document.getElementById("voz-btn-emergency-stop")?.addEventListener("click", () => {
+      this.ejecutar_detener_prioritario("Botón prioritario DETENER en pestaña Voz IA");
+    });
+
+    document.getElementById("voz-switch-local-mode")?.addEventListener("change", (e) => {
+      this.voz_ui.mostrar_alerta_seguridad("");
+      this.cmd_controller.establecer_modo_local(e.target.checked);
+    });
+
+    document.getElementById("voz-switch-arm-send")?.addEventListener("change", (e) => {
+      const ok = this.cmd_controller.establecer_armado(e.target.checked);
+      if (!ok) {
+        e.target.checked = false;
+        const motivo = this.cmd_controller.ultimo_error_armado || "No se pudo habilitar el envío a AWS.";
+        this.voz_ui.mostrar_alerta_seguridad(motivo, "warning");
+        mostrar_notificacion(motivo, "warning", 4600);
+      } else {
+        this.voz_ui.mostrar_alerta_seguridad("");
+        if (e.target.checked) {
+          mostrar_notificacion("Envío a AWS ARMADO en Voz IA: confirma cada propuesta para enviar.", "success", 3400);
+        }
+      }
+    });
+
+    document.getElementById("voz-form-text")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const input = document.getElementById("voz-input-text");
+      const texto = input?.value.trim() || "";
+      if (!texto) return;
+      await this._interpretar_con_ia({ tipo: "texto", texto });
+    });
+
+    document.getElementById("voz-btn-save-url")?.addEventListener("click", () => {
+      const val = document.getElementById("voz-input-url")?.value.trim();
+      if (!val) return;
+      this.ai_client.establecer_url_base(val);
+      this.voz_ui.registrar_consola("INFO", `URL del servicio auxiliar IA actualizada a ${this.ai_client.base_url}`);
+      this.verificar_salud_ia();
+    });
+
+    document.querySelectorAll("#panel-voz [data-voz-sim]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const phrase = btn.dataset.vozSim || "";
+        const input = document.getElementById("voz-input-text");
+        if (input) input.value = phrase;
+        const proveedor = document.getElementById("voz-select-provider")?.value || "gemini";
+        const resp = interpretar_texto_local(phrase, this.cmd_controller.catalogo);
+        resp.proveedor = `sim-${proveedor}`;
+        this.cmd_controller.recibir_propuesta(resp);
+      });
+    });
+
+    document.getElementById("voz-btn-clear-console")?.addEventListener("click", () => {
+      this.voz_ui.limpiar_consola();
+    });
+
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) return;
+      this.audio_manager.cancelar_grabacion();
+      if (this.cmd_controller.armado && !this.cmd_controller.modo_local) {
+        this.cmd_controller.desarmar_por_fallo("Pantalla oculta (visibilitychange)", true);
+      } else {
+        this.cmd_controller.cancelar_propuesta("Propuesta cancelada al ocultar pantalla");
+      }
+    });
+
+    window.addEventListener("pagehide", () => {
+      this.audio_manager.liberar_recursos();
+      if (this.cmd_controller.armado && !this.cmd_controller.modo_local) {
+        this.cmd_controller.desarmar_por_fallo("Página cerrada o en segundo plano (pagehide)", true);
+      }
+    });
+  }
+}

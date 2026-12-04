@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="es" data-bs-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#25262c">
+  <title>Práctica 5.3 · IA para IoT · Control por Voz (Excavator 3000)</title>
+  <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="./css/styles.css">
+</head>
+<body class="app">
+
+  <header class="app-head">
+    <div class="app-title">
+      <i class="bi bi-mic-fill" aria-hidden="true"></i>
+      <div>
+        <h1 id="vehicle-name">Excavator 3000</h1>
+        <small id="vehicle-meta">Práctica 5.3 · Control por voz con IA (Gemini / Groq)</small>
+      </div>
+    </div>
+
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+      <span class="badge bg-dark border border-secondary">Hardware desconectado (WSS)</span>
+      <button id="btn-refresh-health" type="button" class="btn refresh-btn" aria-label="Comprobar conectividad AWS e IA">
+        <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
+        <span>Verificar red</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="d-flex flex-column gap-2">
+    <section class="stat" aria-label="Indicadores de conectividad">
+      <div id="ind-ws" class="status-card status-warning" role="status" aria-live="polite">
+        <i id="ind-ws-icon" class="bi bi-arrow-repeat status-icon" aria-hidden="true"></i>
+        <div class="status-info">
+          <span class="status-label">WebSocket WSS</span>
+          <strong id="ind-ws-text" class="status-value">Conectando</strong>
+        </div>
+      </div>
+
+      <div id="ind-api" class="status-card status-warning" role="status" aria-live="polite">
+        <i id="ind-api-icon" class="bi bi-cloud-check status-icon" aria-hidden="true"></i>
+        <div class="status-info">
+          <span class="status-label">Servidor AWS · API</span>
+          <strong id="ind-api-text" class="status-value">Comprobando</strong>
+        </div>
+      </div>
+
+      <div id="ind-rds" class="status-card status-neutral" role="status" aria-live="polite">
+        <i id="ind-rds-icon" class="bi bi-database-dash status-icon" aria-hidden="true"></i>
+        <div class="status-info">
+          <span class="status-label">Amazon RDS</span>
+          <strong id="ind-rds-text" class="status-value">Sin verificar</strong>
+        </div>
+      </div>
+
+      <div id="ind-ia" class="status-card status-neutral" role="status" aria-live="polite">
+        <i id="ind-ia-icon" class="bi bi-cpu status-icon" aria-hidden="true"></i>
+        <div class="status-info">
+          <span class="status-label">Servicio Voz IA</span>
+          <strong id="ind-ia-text" class="status-value">Comprobando</strong>
+        </div>
+      </div>
+    </section>
+
+    <section class="safety-bar" aria-label="Selector de IA y controles de seguridad">
+      <div class="safety-bar-left">
+        <label for="select-provider" class="small fw-bold text-warning mb-0">Proveedor IA:</label>
+        <select id="select-provider" class="form-select form-select-sm provider-select">
+          <option value="gemini">Google Gemini (Audio Multimodal)</option>
+          <option value="groq">Groq (Whisper + Chat JSON)</option>
+        </select>
+      </div>
+
+      <div class="safety-bar-toggles">
+        <div class="form-check form-switch mb-0">
+          <input class="form-check-input" type="checkbox" role="switch" id="switch-local-mode" checked>
+          <label class="form-check-label small" for="switch-local-mode">Modo Local</label>
+        </div>
+
+        <div class="form-check form-switch mb-0">
+          <input class="form-check-input" type="checkbox" role="switch" id="switch-arm-send">
+          <label class="form-check-label small" for="switch-arm-send">Enviar a AWS</label>
+        </div>
+      </div>
+
+      <div class="safety-bar-stop">
+        <button id="btn-emergency-stop" type="button" class="btn stop-priority-btn">
+          <i class="bi bi-octagon-fill" aria-hidden="true"></i>
+          <span>Detener (Espacio)</span>
+        </button>
+      </div>
+    </section>
+
+    <div id="safety-alert" class="sensor-safety-alert d-none" role="alert"></div>
+
+    <div class="workspace-grid">
+      <section class="plate-box d-flex flex-column gap-2" aria-label="Captura de voz y propuesta IA">
+        <div class="plate-head mb-0">
+          <span class="plate-title">
+            <i class="bi bi-soundwave" aria-hidden="true"></i>
+            Micrófono y Confirmación Humana
+          </span>
+          <span id="voice-audio-badge" class="badge bg-secondary">Listo para grabar</span>
+        </div>
+
+        <div class="privacy-banner">
+          <i class="bi bi-shield-check text-warning me-1" aria-hidden="true"></i>
+          El audio (máx. 8 s / 2 MB) se envía al servicio auxiliar IA únicamente al pulsar <strong>Grabar</strong>; no se almacena ni ejecuta órdenes sin tu confirmación.
+        </div>
+
+        <canvas id="voice-waveform" class="waveform-canvas" width="540" height="76" aria-label="Visualizador de onda de audio"></canvas>
+
+        <div class="voice-controls-row">
+          <button id="btn-voice-record" type="button" class="btn btn-warning text-dark voice-action-btn">
+            <i class="bi bi-mic-fill" aria-hidden="true"></i> Grabar
+          </button>
+          <button id="btn-voice-finish" type="button" class="btn btn-success voice-action-btn" disabled>
+            <i class="bi bi-stop-circle-fill" aria-hidden="true"></i> Finalizar
+          </button>
+          <button id="btn-voice-cancel" type="button" class="btn btn-outline-danger voice-action-btn" disabled>
+            <i class="bi bi-x-circle" aria-hidden="true"></i> Cancelar
+          </button>
+        </div>
+
+        <div id="proposal-card" class="proposal-card d-flex flex-column gap-2" data-state="idle">
+          <div class="d-flex justify-content-between align-items-center flex-wrap gap-1">
+            <span class="small fw-bold text-warning">Propuesta interpretada por IA</span>
+            <span id="prop-status-badge" class="badge bg-secondary">Sin propuesta</span>
+          </div>
+
+          <div id="prop-transcription" class="proposal-quote font-monospace">Esperando instrucción de voz...</div>
+
+          <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
+            <strong id="prop-command-name" class="fs-5 text-light">---</strong>
+            <div class="d-flex gap-1 flex-wrap">
+              <span id="prop-code-badge" class="badge bg-dark border border-secondary font-monospace">Código: --</span>
+              <span id="prop-duration-badge" class="badge bg-dark border border-secondary font-monospace">Duración: --</span>
+              <span id="prop-latency-badge" class="badge bg-dark border border-secondary font-monospace">Latencia: --</span>
+            </div>
+          </div>
+
+          <small id="prop-reason" class="text-secondary">La IA propone el comando y tú decides Confirmar o Cancelar.</small>
+
+          <pre id="prop-json-preview" class="proposal-json font-monospace">{}</pre>
+
+          <div class="d-flex gap-2">
+            <button id="btn-confirm-proposal" type="button" class="btn btn-success fw-bold flex-fill" disabled>
+              <i class="bi bi-check-circle-fill me-1" aria-hidden="true"></i> Confirmar y Ejecutar
+            </button>
+            <button id="btn-cancel-proposal" type="button" class="btn btn-outline-secondary fw-bold" disabled>
+              Cancelar
+            </button>
+          </div>
+        </div>
+
+        <form id="form-voice-text" class="text-fallback-box">
+          <label for="input-voice-text" class="small fw-bold text-info d-block mb-1">
+            <i class="bi bi-keyboard me-1" aria-hidden="true"></i> Entrada de texto de prueba (sin micrófono / fallback)
+          </label>
+          <div class="input-group input-group-sm">
+            <input id="input-voice-text" type="text" class="form-control bg-dark text-light border-secondary" placeholder="Ej: sube el brazo, avanza, no avances, avanza y gira...">
+            <button type="submit" class="btn btn-info text-dark fw-bold">Interpretar</button>
+          </div>
+        </form>
+
+        <details class="lab-drawer">
+          <summary class="lab-drawer-summary">
+            <span><i class="bi bi-sliders me-1 text-warning" aria-hidden="true"></i> Opciones de laboratorio y bitácora</span>
+            <span class="small text-secondary">Endpoint IA · Casos sintéticos · Consola</span>
+          </summary>
+          <div class="lab-drawer-body d-flex flex-column gap-2">
+            <div class="input-group input-group-sm">
+              <span class="input-group-text bg-dark text-warning border-secondary">URL IA</span>
+              <input id="input-voice-url" type="url" class="form-control bg-dark text-light border-secondary font-monospace" value="https://3.214.170.24.nip.io">
+              <button id="btn-save-voice-url" type="button" class="btn btn-outline-warning fw-bold">Aplicar</button>
+            </div>
+
+            <div class="d-flex flex-wrap gap-1">
+              <button type="button" class="btn btn-sm btn-outline-warning" data-voice-sim="avanza">Avanza</button>
+              <button type="button" class="btn btn-sm btn-outline-warning" data-voice-sim="retrocede">Retrocede</button>
+              <button type="button" class="btn btn-sm btn-outline-warning" data-voice-sim="sube el brazo">Sube brazo</button>
+              <button type="button" class="btn btn-sm btn-outline-warning" data-voice-sim="baja el brazo">Baja brazo</button>
+              <button type="button" class="btn btn-sm btn-outline-info" data-voice-sim="gira a la izquierda">Gira izq.</button>
+              <button type="button" class="btn btn-sm btn-outline-info" data-voice-sim="palanca a la derecha">Palanca der.</button>
+              <button type="button" class="btn btn-sm btn-outline-info" data-voice-sim="prende la luz">Luz LED</button>
+              <button type="button" class="btn btn-sm btn-outline-danger" data-voice-sim="no avances">Negación (Rechazar)</button>
+              <button type="button" class="btn btn-sm btn-outline-danger" data-voice-sim="avanza y luego sube el brazo">Multiorden (Rechazar)</button>
+            </div>
+
+            <div class="d-flex justify-content-between align-items-center">
+              <span class="small fw-bold text-warning"><i class="bi bi-terminal me-1" aria-hidden="true"></i> Consola con hora</span>
+              <button id="btn-clear-console" type="button" class="btn btn-sm btn-outline-secondary py-0 px-2">Limpiar</button>
+            </div>
+            <div id="voice-console-log" class="console-log" role="log" aria-live="polite"></div>
+          </div>
+        </details>
+      </section>
+
+      <section class="telemetry-column" aria-label="Estado del sistema y frases de voz">
+        <div class="lcd-panel">
+          <div class="d-flex justify-content-between align-items-center flex-wrap gap-1 mb-2 pb-1 border-bottom border-dark">
+            <div class="d-flex align-items-center gap-2">
+              <span class="fw-bold small text-uppercase">Estado:</span>
+              <span id="sys-state-badge" class="badge bg-secondary">DESARMADO</span>
+            </div>
+            <span id="sys-state-detail" class="small fw-semibold">Iniciado en Modo Local</span>
+          </div>
+
+          <div class="pipeline-grid">
+            <div class="pipeline-box">
+              <span class="pipeline-label">Propuesta IA</span>
+              <strong id="stage-ai-text" class="pipeline-value">En espera</strong>
+              <small id="stage-ai-meta" class="pipeline-meta">Sin transcripción</small>
+            </div>
+
+            <div class="pipeline-box">
+              <span class="pipeline-label">Orden confirmada</span>
+              <strong id="stage-req-cmd" class="pipeline-value">Detener</strong>
+              <small id="stage-req-meta" class="pipeline-meta">En espera</small>
+            </div>
+
+            <div class="pipeline-box">
+              <span class="pipeline-label">Aceptación HTTP</span>
+              <strong id="stage-http-status" class="pipeline-value">En espera</strong>
+              <small id="stage-http-meta" class="pipeline-meta">Sin envío activo</small>
+            </div>
+
+            <div class="pipeline-box">
+              <span class="pipeline-label">Último evento WSS</span>
+              <strong id="stage-wss-event" class="pipeline-value">Detener</strong>
+              <small id="stage-wss-meta" class="pipeline-meta">Conectando...</small>
+            </div>
+          </div>
+        </div>
+
+        <details class="legend-drawer" open>
+          <summary class="legend-drawer-summary">
+            <span class="plate-title"><i class="bi bi-chat-square-quote" aria-hidden="true"></i> Guía de Frases en Español y Códigos Reales</span>
+            <span class="small text-secondary">Ver / ocultar</span>
+          </summary>
+          <div class="table-responsive legend-table-wrap">
+            <table class="table table-dark table-sm align-middle mb-0">
+              <thead>
+                <tr>
+                  <th>Comando</th>
+                  <th>Frases de ejemplo</th>
+                  <th class="text-end">Código / Pulso</th>
+                </tr>
+              </thead>
+              <tbody id="voice-legend-tbody"></tbody>
+            </table>
+          </div>
+        </details>
+      </section>
+    </div>
+  </main>
+
+  <footer class="app-foot">
+    <div class="credits-track">
+      <span>Desarrollado por Andrés Jeriel Cruz Reséndiz · Excavator 3000 · Práctica 5.3 IA para IoT · 2026</span>
+    </div>
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

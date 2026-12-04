@@ -1,0 +1,375 @@
+/**
+ * Gestor de Interfaz de Usuario para la pestaña "Voz IA" integrada en CONTROL.
+ */
+import { voice_config as config } from "./voice-config.js";
+
+const NOMBRES_AMIGABLES_CODIGO = {
+  1: "Avanzar",
+  2: "Retroceder",
+  3: "Palanca a la izquierda",
+  4: "Palanca a la derecha",
+  5: "Bajar brazo",
+  6: "Subir brazo",
+  7: "Giro a la derecha",
+  8: "Giro a la izquierda",
+  9: "Detener",
+  10: "Sonido",
+  11: "Luz LED",
+  12: "Demo software",
+  13: "Giro 90° izq.",
+  14: "Giro 90° der.",
+  15: "Vuelta 360°"
+};
+
+export function formatear_nombre_legible(texto, codigo = null) {
+  if (codigo !== null && NOMBRES_AMIGABLES_CODIGO[Number(codigo)]) {
+    return NOMBRES_AMIGABLES_CODIGO[Number(codigo)];
+  }
+  const s = String(texto ?? "").replace(/_/g, " ").trim();
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : "Desconocido";
+}
+
+export function formatear_hora_local(iso = null) {
+  try {
+    const d = iso ? new Date(iso) : new Date();
+    if (Number.isNaN(d.getTime())) return new Date().toLocaleTimeString("es-MX", { hour12: false });
+    return d.toLocaleTimeString("es-MX", { hour12: false });
+  } catch (_e) {
+    return "";
+  }
+}
+
+export class VoiceUiManager {
+  constructor() {
+    this.ind_ia_badge = document.getElementById("voz-ind-ia-badge");
+    this.switch_local_mode = document.getElementById("voz-switch-local-mode");
+    this.switch_arm_send = document.getElementById("voz-switch-arm-send");
+    this.select_provider = document.getElementById("voz-select-provider");
+    this.safety_alert = document.getElementById("voz-safety-alert");
+
+    this.btn_record = document.getElementById("voz-btn-record");
+    this.btn_finish = document.getElementById("voz-btn-finish");
+    this.btn_cancel_rec = document.getElementById("voz-btn-cancel");
+    this.audio_badge = document.getElementById("voz-audio-badge");
+    this.waveform_canvas = document.getElementById("voz-waveform");
+
+    this.proposal_card = document.getElementById("voz-proposal-card");
+    this.prop_status_badge = document.getElementById("voz-prop-status-badge");
+    this.prop_transcription = document.getElementById("voz-prop-transcription");
+    this.prop_command_name = document.getElementById("voz-prop-command-name");
+    this.prop_code_badge = document.getElementById("voz-prop-code-badge");
+    this.prop_duration_badge = document.getElementById("voz-prop-duration-badge");
+    this.prop_latency_badge = document.getElementById("voz-prop-latency-badge");
+    this.prop_reason = document.getElementById("voz-prop-reason");
+    this.prop_json_preview = document.getElementById("voz-prop-json-preview");
+    this.btn_confirm_prop = document.getElementById("voz-btn-confirm-proposal");
+    this.btn_cancel_prop = document.getElementById("voz-btn-cancel-proposal");
+
+    this.sys_state_badge = document.getElementById("voz-sys-state-badge");
+    this.sys_state_detail = document.getElementById("voz-sys-state-detail");
+    this.stage_ai_text = document.getElementById("voz-stage-ai-text");
+    this.stage_ai_meta = document.getElementById("voz-stage-ai-meta");
+    this.stage_req_cmd = document.getElementById("voz-stage-req-cmd");
+    this.stage_req_meta = document.getElementById("voz-stage-req-meta");
+    this.stage_http_status = document.getElementById("voz-stage-http-status");
+    this.stage_http_meta = document.getElementById("voz-stage-http-meta");
+    this.stage_wss_event = document.getElementById("voz-stage-wss-event");
+    this.stage_wss_meta = document.getElementById("voz-stage-wss-meta");
+
+    this.legend_tbody = document.getElementById("voz-legend-tbody");
+    this.console_log = document.getElementById("voz-console-log");
+    this.max_log_items = 50;
+
+    this.dibujar_onda(null);
+  }
+
+  actualizar_indicador_ia(estado, texto) {
+    if (!this.ind_ia_badge) return;
+    const clases = {
+      online: "badge bg-success",
+      connecting: "badge bg-warning text-dark",
+      warning: "badge bg-info text-dark",
+      neutral: "badge bg-secondary",
+      offline: "badge bg-danger"
+    };
+    this.ind_ia_badge.className = clases[estado] || "badge bg-secondary";
+    this.ind_ia_badge.textContent = String(texto ?? "");
+  }
+
+  mostrar_alerta_seguridad(mensaje, tipo = "warning") {
+    if (!this.safety_alert) return;
+    const texto = String(mensaje || "").trim();
+    if (!texto) {
+      this.safety_alert.classList.add("d-none");
+      this.safety_alert.classList.remove("is-danger");
+      this.safety_alert.textContent = "";
+      return;
+    }
+    this.safety_alert.textContent = texto;
+    this.safety_alert.classList.remove("d-none");
+    this.safety_alert.classList.toggle("is-danger", tipo === "danger" || tipo === "error");
+  }
+
+  actualizar_estado_audio(estado, texto, grabando = false) {
+    if (this.audio_badge) {
+      const clases = {
+        online: grabando ? "badge bg-danger" : "badge bg-success",
+        connecting: "badge bg-warning text-dark",
+        warning: "badge bg-warning text-dark",
+        offline: "badge bg-danger",
+        neutral: "badge bg-secondary"
+      };
+      this.audio_badge.className = clases[estado] || "badge bg-secondary";
+      this.audio_badge.textContent = String(texto || "");
+    }
+    if (this.btn_record) this.btn_record.disabled = grabando;
+    if (this.btn_finish) this.btn_finish.disabled = !grabando;
+    if (this.btn_cancel_rec) this.btn_cancel_rec.disabled = !grabando;
+  }
+
+  dibujar_onda(samples = null) {
+    const canvas = this.waveform_canvas;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = "#101217";
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.strokeStyle = "rgba(247, 184, 60, 0.2)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, h / 2);
+    ctx.lineTo(w, h / 2);
+    ctx.stroke();
+
+    if (!samples || !samples.length) {
+      ctx.fillStyle = "rgba(182, 189, 206, 0.55)";
+      ctx.font = "12px monospace";
+      ctx.textAlign = "center";
+      ctx.fillText("Onda de audio en espera (pulsa Grabar para hablar)", w / 2, h / 2 + 4);
+      return;
+    }
+
+    ctx.strokeStyle = "#a6e35e";
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    const step = w / samples.length;
+    for (let i = 0; i < samples.length; i += 1) {
+      const v = samples[i] / 128.0;
+      const y = (v * h) / 2;
+      const x = i * step;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+
+  actualizar_estado_sistema(estado, detalle, flags = {}) {
+    if (this.sys_state_badge) {
+      const clases = {
+        DESARMADO: "badge bg-secondary",
+        GRABANDO: "badge bg-danger",
+        INTERPRETANDO: "badge bg-warning text-dark",
+        PROPUESTA: "badge bg-info text-dark",
+        CONFIRMADO: "badge bg-success",
+        ERROR: "badge bg-danger"
+      };
+      this.sys_state_badge.className = clases[estado] || "badge bg-secondary";
+      this.sys_state_badge.textContent = String(estado || "DESARMADO");
+    }
+    if (this.sys_state_detail && detalle) {
+      this.sys_state_detail.textContent = String(detalle);
+    }
+    if (this.switch_local_mode && typeof flags.modo_local === "boolean") {
+      this.switch_local_mode.checked = flags.modo_local;
+    }
+    if (this.switch_arm_send && typeof flags.armado === "boolean") {
+      this.switch_arm_send.checked = flags.armado;
+      if (flags.armado) this.mostrar_alerta_seguridad("");
+    }
+  }
+
+  mostrar_propuesta(propuesta) {
+    if (!this.proposal_card) return;
+
+    if (!propuesta) {
+      this.proposal_card.dataset.state = "idle";
+      if (this.prop_status_badge) {
+        this.prop_status_badge.className = "badge bg-secondary";
+        this.prop_status_badge.textContent = "Sin propuesta";
+      }
+      if (this.prop_transcription) this.prop_transcription.textContent = "Esperando instrucción de voz...";
+      if (this.prop_command_name) this.prop_command_name.textContent = "---";
+      if (this.prop_code_badge) this.prop_code_badge.textContent = "Código: --";
+      if (this.prop_duration_badge) this.prop_duration_badge.textContent = "Duración: --";
+      if (this.prop_latency_badge) this.prop_latency_badge.textContent = "Latencia: --";
+      if (this.prop_reason) this.prop_reason.textContent = "La IA propone el comando y tú decides Confirmar o Cancelar.";
+      if (this.prop_json_preview) this.prop_json_preview.textContent = "{}";
+      if (this.btn_confirm_prop) this.btn_confirm_prop.disabled = true;
+      if (this.btn_cancel_prop) this.btn_cancel_prop.disabled = true;
+      return;
+    }
+
+    const valida = Boolean(propuesta.valido);
+    this.proposal_card.dataset.state = valida ? "valid" : "rejected";
+
+    if (this.prop_status_badge) {
+      this.prop_status_badge.className = valida ? "badge bg-success" : "badge bg-danger";
+      this.prop_status_badge.textContent = valida ? "Propuesta válida (requiere confirmación)" : "Orden rechazada";
+    }
+    if (this.prop_transcription) {
+      this.prop_transcription.textContent = propuesta.transcripcion ? `"${propuesta.transcripcion}"` : "(sin transcripción)";
+    }
+    if (this.prop_command_name) {
+      this.prop_command_name.textContent = valida
+        ? formatear_nombre_legible(propuesta.nombre_comando, propuesta.codigo)
+        : "Rechazada";
+    }
+    if (this.prop_code_badge) {
+      this.prop_code_badge.textContent = valida ? `Código: ${propuesta.codigo} (ID ${propuesta.id_comando})` : "Código: null";
+    }
+    if (this.prop_duration_badge) {
+      this.prop_duration_badge.textContent = valida && propuesta.duracion_ms > 0 ? `Pulso: ${propuesta.duracion_ms} ms` : "Continuo / Directo";
+    }
+    if (this.prop_latency_badge) {
+      this.prop_latency_badge.textContent = `Latencia: ${propuesta.latencia_ms ?? 0} ms`;
+    }
+    if (this.prop_reason) {
+      this.prop_reason.textContent = String(propuesta.motivo || "");
+    }
+    if (this.prop_json_preview) {
+      this.prop_json_preview.textContent = JSON.stringify(
+        {
+          valido: propuesta.valido,
+          transcripcion: propuesta.transcripcion,
+          codigo: propuesta.codigo,
+          duracion_ms: propuesta.duracion_ms,
+          proveedor: propuesta.proveedor
+        },
+        null,
+        2
+      );
+    }
+
+    if (this.stage_ai_text) {
+      this.stage_ai_text.textContent = valida
+        ? formatear_nombre_legible(propuesta.nombre_comando, propuesta.codigo)
+        : "Orden rechazada";
+    }
+    if (this.stage_ai_meta) {
+      this.stage_ai_meta.textContent = `"${propuesta.transcripcion || "---"}" · ${propuesta.proveedor || "ia"} (${propuesta.latencia_ms || 0} ms)`;
+    }
+
+    if (this.btn_confirm_prop) this.btn_confirm_prop.disabled = !valida;
+    if (this.btn_cancel_prop) this.btn_cancel_prop.disabled = false;
+  }
+
+  mostrar_comando_solicitado(info) {
+    if (!info) return;
+    if (this.stage_req_cmd) {
+      this.stage_req_cmd.textContent = formatear_nombre_legible(info.nombre, info.codigo);
+    }
+    if (this.stage_req_meta) {
+      const modo_txt =
+        info.modo === "LOCAL"
+          ? "Prueba local"
+          : info.modo === "DESARMADO"
+          ? "Envío desactivado"
+          : "Enviado a AWS";
+      this.stage_req_meta.textContent = `${modo_txt} · ${formatear_hora_local()}`;
+    }
+  }
+
+  mostrar_aceptacion_http(info) {
+    if (!info) return;
+    const nom = formatear_nombre_legible(info.comando, info.codigo);
+    if (this.stage_http_status) {
+      if (info.modo === "LOCAL") this.stage_http_status.textContent = `Simulado · ${nom}`;
+      else if (info.modo === "ERROR") this.stage_http_status.textContent = "Error HTTP";
+      else this.stage_http_status.textContent = `HTTP ${info.http_status || 201} · ${nom}`;
+    }
+    if (this.stage_http_meta) {
+      if (info.modo === "LOCAL") this.stage_http_meta.textContent = `Modo local (sin red) · ${formatear_hora_local()}`;
+      else if (info.modo === "ERROR") this.stage_http_meta.textContent = String(info.detalle || "Error de envío");
+      else this.stage_http_meta.textContent = `Aceptado por API · ${formatear_hora_local(info.fecha_hora)}`;
+    }
+  }
+
+  mostrar_evento_wss(payload) {
+    if (!payload || typeof payload !== "object") return;
+    const ev = String(payload.evento || "mensaje");
+    const datos = payload.datos && typeof payload.datos === "object" ? payload.datos : payload;
+    const ts = formatear_hora_local(payload.timestamp || datos.fecha_hora);
+
+    if (this.stage_wss_event && this.stage_wss_meta) {
+      if (ev === "estado_inicial") {
+        const est = payload.estado || datos.estado || {};
+        this.stage_wss_event.textContent = formatear_nombre_legible(est.comando || "Detener", est.codigo ?? 9);
+        this.stage_wss_meta.textContent = `Estado inicial WSS · ${ts}`;
+      } else if (ev === "movimiento_individual") {
+        const cod = datos.codigo ?? payload.codigo ?? null;
+        this.stage_wss_event.textContent = formatear_nombre_legible(datos.comando || payload.comando, cod);
+        this.stage_wss_meta.textContent = `Evento WSS recibido (cód ${cod ?? "?"}) · ${ts}`;
+      } else {
+        this.stage_wss_event.textContent = formatear_nombre_legible(ev);
+        this.stage_wss_meta.textContent = `Evento '${ev}' · ${ts}`;
+      }
+    }
+  }
+
+  renderizar_guia_frases() {
+    if (!this.legend_tbody) return;
+    this.legend_tbody.innerHTML = "";
+    for (const item of config.guia_frases) {
+      const tr = document.createElement("tr");
+
+      const td_cmd = document.createElement("td");
+      td_cmd.className = "fw-bold text-warning";
+      td_cmd.textContent = item.comando;
+
+      const td_ex = document.createElement("td");
+      td_ex.textContent = item.ejemplos;
+
+      const td_cod = document.createElement("td");
+      td_cod.className = "text-end font-monospace";
+      td_cod.textContent = `${item.codigo} · ${item.duracion}`;
+
+      tr.append(td_cmd, td_ex, td_cod);
+      this.legend_tbody.appendChild(tr);
+    }
+  }
+
+  registrar_consola(tipo, mensaje) {
+    if (!this.console_log) return;
+    const row = document.createElement("div");
+    row.className = `log-row log-${String(tipo || "INFO").toLowerCase()}`;
+
+    const ts = document.createElement("span");
+    ts.className = "log-ts";
+    ts.textContent = `[${formatear_hora_local()}]`;
+
+    const badge = document.createElement("span");
+    badge.className = "log-badge";
+    badge.textContent = String(tipo || "INFO").toUpperCase();
+
+    const text = document.createElement("span");
+    text.className = "log-text";
+    text.textContent = String(mensaje ?? "");
+
+    row.append(ts, badge, text);
+    this.console_log.prepend(row);
+    while (this.console_log.children.length > this.max_log_items) {
+      this.console_log.removeChild(this.console_log.lastElementChild);
+    }
+  }
+
+  limpiar_consola() {
+    if (this.console_log) {
+      this.console_log.innerHTML = "";
+    }
+  }
+}
