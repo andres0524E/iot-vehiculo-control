@@ -146,7 +146,13 @@ export class VoiceCommandController {
       this.cancelar_propuesta("Sistema desarmado manualmente");
       this._limpiar_pulso();
       this.armado = false;
-      this._establecer_estado(ESTADOS_VOZ.DESARMADO, "Sistema DESARMADO manualmente");
+      if (opciones.volver_a_local) {
+        this.modo_local = true;
+      }
+      this._establecer_estado(
+        ESTADOS_VOZ.DESARMADO,
+        this.modo_local ? "Modo Local activado" : "Sistema DESARMADO manualmente"
+      );
       if (estaba_moviendo) {
         this.ejecutar_detener_prioritario("Desarme manual", { forzar_remoto_si_api: estaba_remoto });
       }

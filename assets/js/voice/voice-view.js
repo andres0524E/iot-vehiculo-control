@@ -161,15 +161,14 @@ export class VoiceViewController {
     return ETIQUETAS_WAKE_WORD[val] ? val : "gemi";
   }
 
-  al_salir_de_vista() {
+  al_salir_de_vista(vista_destino = "") {
     this.audio_manager.cancelar_grabacion();
     if (this.audio_manager.escucha_activa) {
       this.audio_manager.detener_escucha_continua("Micrófono cerrado al cambiar de pestaña");
     }
-    if (this.cmd_controller.armado && !this.cmd_controller.modo_local) {
-      this.cmd_controller.desarmar_por_fallo("Cambio de pestaña: envío por voz pausado", true);
-    } else {
-      this.cmd_controller.cancelar_propuesta("Cambio de pestaña: propuesta descartada");
+    this.cmd_controller.cancelar_propuesta("Cambio de pestaña: propuesta descartada");
+    if (vista_destino !== "monitoreo" && this.cmd_controller.armado && !this.cmd_controller.modo_local) {
+      this.cmd_controller.establecer_armado(false, { volver_a_local: true });
     }
   }
 
@@ -200,17 +199,19 @@ export class VoiceViewController {
       let raw_resp = null;
       if (tipo === "texto") {
         if (this.ia_en_linea) {
-          raw_resp = await this.ai_client.interpretar_texto({ texto, proveedor, requerir_wake_word, palabra_clave });
-        } else if (this.cmd_controller.modo_local) {
-          raw_resp = interpretar_texto_local(texto, this.cmd_controller.catalogo, { requerir_wake_word, palabra_clave });
-          this.voz_ui.registrar_consola("INFO", "Modo Local sin servidor IA: texto interpretado con simulador local.");
+          try {
+            raw_resp = await this.ai_client.interpretar_texto({ texto, proveedor, requerir_wake_word, palabra_clave });
+          } catch (_err_remoto) {
+            raw_resp = interpretar_texto_local(texto, this.cmd_controller.catalogo, { requerir_wake_word, palabra_clave });
+            this.voz_ui.registrar_consola("INFO", "Intérprete remoto no respondió; frase evaluada localmente para no cortar envío.");
+          }
         } else {
-          throw new Error("Servicio auxiliar IA (/voice/interpret) sin conexión.");
+          raw_resp = interpretar_texto_local(texto, this.cmd_controller.catalogo, { requerir_wake_word, palabra_clave });
         }
       } else {
         if (!this.ia_en_linea) {
           throw new Error(
-            "Servicio auxiliar IA (/voice/interpret) no detectado en EC2. Revisa URL IA en Opciones o prueba por texto en Modo Local."
+            "Para analizar audio grabado de 8 s se requiere el servidor /voice/interpret; usa el micrófono continuo arriba (ya activo sin servidor extra) o texto."
           );
         }
         raw_resp = await this.ai_client.interpretar_audio({
@@ -239,11 +240,7 @@ export class VoiceViewController {
         : error?.message || "Error consultando el servicio auxiliar IA.";
       this.voz_ui.mostrar_alerta_seguridad(msg, "danger");
       this.voz_ui.registrar_consola("ERROR", msg);
-      if (this.cmd_controller.armado && !this.cmd_controller.modo_local) {
-        await this.cmd_controller.desarmar_por_fallo(msg, true);
-      } else {
-        this.cmd_controller.recibir_propuesta({ valido: false, transcripcion: texto || "", motivo: msg, proveedor });
-      }
+      this.cmd_controller.recibir_propuesta({ valido: false, transcripcion: texto || "", motivo: msg, proveedor });
     }
   }
 
@@ -312,7 +309,8 @@ export class VoiceViewController {
     });
 
     document.getElementById("voz-switch-arm-send")?.addEventListener("change", (e) => {
-      const ok = this.cmd_controller.establecer_armado(e.target.checked);
+      const activar = Boolean(e.target.checked);
+      const ok = this.cmd_controller.establecer_armado(activar, { volver_a_local: !activar });
       if (!ok) {
         e.target.checked = false;
         const motivo = this.cmd_controller.ultimo_error_armado || "No se pudo habilitar el envío a AWS.";
@@ -320,8 +318,8 @@ export class VoiceViewController {
         mostrar_notificacion(motivo, "warning", 4600);
       } else {
         this.voz_ui.mostrar_alerta_seguridad("");
-        if (e.target.checked) {
-          mostrar_notificacion("Envío a AWS ARMADO en Voz IA: confirma cada propuesta para enviar.", "success", 3400);
+        if (activar) {
+          mostrar_notificacion("Envío a AWS activo: confirma cada orden de voz para enviarla.", "success", 3200);
         }
       }
     });

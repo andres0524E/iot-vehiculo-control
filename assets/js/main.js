@@ -140,7 +140,7 @@ const navigation = new NavigationController((vista, cambio, vista_previa) => {
     sensor_view.al_salir_de_vista();
   }
   if (vista_previa === "voz" && vista !== "voz") {
-    voice_view.al_salir_de_vista();
+    voice_view.al_salir_de_vista(vista);
   }
   if (vista === "monitoreo" && cambio) {
     monitoring_sync.sincronizar_todo("cambio_pestana", { silencioso: false });
@@ -159,7 +159,7 @@ const ws_client = new WsClient(
     monitoring_sync.actualizar_estado_ws(estado);
     gestos_view.establecer_disponibilidad_red({ ws: estado === "online" });
     sensor_view.establecer_disponibilidad_red({ ws: estado === "online" });
-    voice_view.establecer_disponibilidad_red({ ws: estado === "online" });
+    voice_view.establecer_disponibilidad_red({ ws: estado !== "offline" });
   },
   (payload) => {
     gestos_view.procesar_evento_ws(payload);

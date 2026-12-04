@@ -153,20 +153,25 @@ async function interpretar_con_ia({ tipo, blob = null, mime_type = "audio/webm",
     let raw_resp = null;
     if (tipo === "texto") {
       if (ia_en_linea) {
-        raw_resp = await ai_client.interpretar_texto({ texto, proveedor, requerir_wake_word: req_wake, palabra_clave });
-      } else if (cmd_controller.modo_local) {
+        try {
+          raw_resp = await ai_client.interpretar_texto({ texto, proveedor, requerir_wake_word: req_wake, palabra_clave });
+        } catch (_err_remoto) {
+          raw_resp = interpretar_texto_local(texto, cmd_controller.catalogo, {
+            requerir_wake_word: req_wake,
+            palabra_clave
+          });
+          ui.registrar_consola("INFO", "Intérprete remoto no respondió; frase evaluada localmente para no cortar envío.");
+        }
+      } else {
         raw_resp = interpretar_texto_local(texto, cmd_controller.catalogo, {
           requerir_wake_word: req_wake,
           palabra_clave
         });
-        ui.registrar_consola("INFO", "Modo Local sin servidor IA: texto interpretado con simulador local.");
-      } else {
-        throw new Error("Servicio auxiliar IA (/voice/interpret) sin conexión.");
       }
     } else {
       if (!ia_en_linea) {
         throw new Error(
-          "El servicio auxiliar IA (/voice/interpret) en EC2 no está disponible. Revisa la URL en Opciones o prueba por texto en Modo Local."
+          "Para analizar audio grabado de 8 s se requiere el servidor /voice/interpret; usa el micrófono continuo arriba o texto."
         );
       }
       raw_resp = await ai_client.interpretar_audio({
@@ -195,11 +200,7 @@ async function interpretar_con_ia({ tipo, blob = null, mime_type = "audio/webm",
       : error?.message || "Error consultando el servicio auxiliar IA.";
     ui.mostrar_alerta_seguridad(msg, "danger");
     ui.registrar_consola("ERROR", msg);
-    if (cmd_controller.armado && !cmd_controller.modo_local) {
-      await cmd_controller.desarmar_por_fallo(msg, true);
-    } else {
-      cmd_controller.recibir_propuesta({ valido: false, transcripcion: texto || "", motivo: msg, proveedor });
-    }
+    cmd_controller.recibir_propuesta({ valido: false, transcripcion: texto || "", motivo: msg, proveedor });
   }
 }
 
@@ -328,7 +329,8 @@ document.getElementById("switch-local-mode")?.addEventListener("change", (e) => 
 });
 
 document.getElementById("switch-arm-send")?.addEventListener("change", (e) => {
-  const ok = cmd_controller.establecer_armado(e.target.checked);
+  const activar = Boolean(e.target.checked);
+  const ok = cmd_controller.establecer_armado(activar, { volver_a_local: !activar });
   if (!ok) {
     e.target.checked = false;
     ui.mostrar_alerta_seguridad(cmd_controller.ultimo_error_armado || "No se pudo habilitar el envío a AWS.", "warning");

@@ -68,11 +68,6 @@
     <section class="safety-bar" aria-label="Controles de seguridad">
       <div class="safety-bar-toggles">
         <div class="form-check form-switch mb-0">
-          <input class="form-check-input" type="checkbox" role="switch" id="switch-local-mode" checked>
-          <label class="form-check-label small" for="switch-local-mode">Modo Local</label>
-        </div>
-
-        <div class="form-check form-switch mb-0">
           <input class="form-check-input" type="checkbox" role="switch" id="switch-arm-send">
           <label class="form-check-label small" for="switch-arm-send">Enviar a AWS</label>
         </div>
@@ -95,7 +90,7 @@
             <i class="bi bi-mic-fill" aria-hidden="true"></i>
             Control por Voz
           </span>
-          <span id="voice-audio-badge" class="badge bg-secondary">Micrófono apagado</span>
+          <span id="voice-audio-badge" class="badge bg-secondary">Apagado</span>
         </div>
 
         <div class="voice-listen-bar">
@@ -113,23 +108,19 @@
           </div>
         </div>
 
-        <canvas id="voice-waveform" class="waveform-canvas" width="540" height="52" aria-label="Visualizador de voz"></canvas>
-
         <div id="voice-live-transcript" class="live-transcript-bar font-monospace" aria-live="polite">
           Presiona Activar micrófono y di por ejemplo: "Gemi, avanza".
         </div>
 
         <div id="proposal-card" class="proposal-card d-flex flex-column gap-2" data-state="idle">
           <div class="d-flex justify-content-between align-items-center flex-wrap gap-1">
-            <span class="small fw-bold text-warning">Acción detectada</span>
+            <span class="small fw-bold text-warning">Orden detectada</span>
             <span id="prop-status-badge" class="badge bg-secondary">En espera</span>
           </div>
 
           <div id="prop-transcription" class="proposal-quote font-monospace">Esperando tu orden...</div>
 
           <strong id="prop-command-name" class="fs-4 text-light">---</strong>
-
-          <small id="prop-reason" class="text-secondary">Cuando escuche tu orden aparecerá aquí para confirmarla.</small>
 
           <div class="d-flex gap-2">
             <button id="btn-confirm-proposal" type="button" class="btn btn-success fw-bold flex-fill" disabled>
@@ -140,16 +131,6 @@
             </button>
           </div>
         </div>
-
-        <form id="form-voice-text" class="text-fallback-box">
-          <label for="input-voice-text" class="small fw-bold text-info d-block mb-1">
-            <i class="bi bi-keyboard me-1" aria-hidden="true"></i> Escribir orden (si no usas micrófono)
-          </label>
-          <div class="input-group input-group-sm">
-            <input id="input-voice-text" type="text" class="form-control bg-dark text-light border-secondary" placeholder="Ej: Gemi, ve a la dirección contraria de adelante">
-            <button type="submit" class="btn btn-info text-dark fw-bold">Probar</button>
-          </div>
-        </form>
       </section>
 
       <section class="telemetry-column" aria-label="Resumen de estado y ejemplos rápidos">
@@ -157,50 +138,59 @@
           <div class="plate-head mb-0">
             <span class="plate-title">
               <i class="bi bi-activity" aria-hidden="true"></i>
-              Última acción confirmada
+              Último comando enviado
             </span>
-            <span id="sys-state-badge" class="badge bg-secondary">LISTO</span>
+            <span id="sys-state-badge" class="badge bg-secondary">LOCAL</span>
           </div>
-          <strong id="voice-quick-last-cmd" class="fs-5 text-light">Ninguna aún</strong>
-          <small id="voice-quick-last-meta" class="text-secondary">Confirma una orden para verla aquí y enviarla a AWS cuando esté activado.</small>
+          <strong id="voice-quick-last-cmd" class="fs-5 text-light">Ninguno aún</strong>
+          <small id="voice-quick-last-meta" class="text-secondary">Activa Enviar a AWS arriba para transmitir a EC2 y WebSocket.</small>
         </div>
 
         <div class="plate-box d-flex flex-column gap-2">
-          <div class="plate-head mb-0">
-            <span class="plate-title">
-              <i class="bi bi-chat-square-quote" aria-hidden="true"></i>
-              ¿Cómo hablarle?
-            </span>
-          </div>
+          <span class="plate-title">
+            <i class="bi bi-chat-square-quote" aria-hidden="true"></i>
+            Ejemplos rápidos
+          </span>
           <ul id="voice-quick-examples" class="quick-examples-list mb-0">
             <li><strong>"Gemi, avanza"</strong> — mueve hacia adelante</li>
             <li><strong>"Gemi, ve a la dirección contraria de adelante"</strong> — retrocede</li>
-            <li><strong>"Gemi, haz lo contrario de subir el brazo"</strong> — baja el brazo</li>
-            <li><strong>"Gemi, está muy oscuro alumbra"</strong> — enciende la luz LED</li>
             <li><strong>"Gemi, detente"</strong> — detiene la excavadora</li>
           </ul>
-          <small class="text-secondary">Si en tu voz detecta "Jimmy" o "Yemi", también lo reconoce; si prefieres, cambia la palabra clave a <strong>Robot</strong>.</small>
+          <form id="form-voice-text" class="mt-1">
+            <div class="input-group input-group-sm">
+              <input id="input-voice-text" type="text" class="form-control bg-dark text-light border-secondary" placeholder="Escribir orden (ej: Gemi, retrocede)">
+              <button type="submit" class="btn btn-info text-dark fw-bold">Probar</button>
+            </div>
+          </form>
         </div>
 
         <details class="lab-drawer">
           <summary class="lab-drawer-summary">
-            <span><i class="bi bi-sliders me-1 text-warning" aria-hidden="true"></i> Opciones avanzadas y diagnóstico</span>
-            <span class="small text-secondary">IA · Grabación manual · JSON · Guía</span>
+            <span><i class="bi bi-sliders me-1 text-warning" aria-hidden="true"></i> Avanzado</span>
+            <span class="small text-secondary">Modo Local · IA · Clip 8 s · Consola</span>
           </summary>
           <div class="lab-drawer-body d-flex flex-column gap-2">
             <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
-              <div class="d-flex align-items-center gap-2 flex-wrap">
-                <label for="select-provider" class="small fw-bold text-warning mb-0">IA:</label>
-                <select id="select-provider" class="form-select form-select-sm provider-select">
-                  <option value="gemini">Google Gemini (Audio Multimodal)</option>
-                  <option value="groq">Groq (Whisper + Chat JSON)</option>
-                </select>
+              <div class="form-check form-switch mb-0">
+                <input class="form-check-input" type="checkbox" role="switch" id="switch-local-mode" checked>
+                <label class="form-check-label small" for="switch-local-mode">Modo Local</label>
               </div>
               <div class="form-check form-switch mb-0">
                 <input class="form-check-input" type="checkbox" role="switch" id="switch-wakeword" checked>
                 <label class="form-check-label small" for="switch-wakeword">Exigir palabra clave</label>
               </div>
             </div>
+
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+              <label for="select-provider" class="small fw-bold text-warning mb-0">IA:</label>
+              <select id="select-provider" class="form-select form-select-sm provider-select">
+                <option value="gemini">Google Gemini (Audio Multimodal)</option>
+                <option value="groq">Groq (Whisper + Chat JSON)</option>
+              </select>
+            </div>
+
+            <canvas id="voice-waveform" class="waveform-canvas" width="540" height="52" aria-label="Visualizador de voz"></canvas>
+            <small id="prop-reason" class="text-secondary">En espera de orden.</small>
 
             <div class="voice-controls-row">
               <button id="btn-voice-record" type="button" class="btn btn-outline-warning btn-sm voice-action-btn">

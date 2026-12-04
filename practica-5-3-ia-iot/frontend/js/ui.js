@@ -253,8 +253,6 @@ export class VoiceUiManager {
     const filas = [
       [`"${et}, avanza"`, "mueve hacia adelante"],
       [`"${et}, ve a la dirección contraria de adelante"`, "retrocede"],
-      [`"${et}, haz lo contrario de subir el brazo"`, "baja el brazo"],
-      [`"${et}, está muy oscuro alumbra"`, "enciende la luz LED"],
       [`"${et}, detente"`, "detiene la excavadora"]
     ];
     this.quick_examples.replaceChildren();
@@ -341,9 +339,9 @@ export class VoiceUiManager {
       this.proposal_card.dataset.state = "idle";
       if (this.prop_status_badge) {
         this.prop_status_badge.className = "badge bg-secondary";
-        this.prop_status_badge.textContent = "Sin propuesta";
+        this.prop_status_badge.textContent = "En espera";
       }
-      if (this.prop_transcription) this.prop_transcription.textContent = "Esperando instrucción de voz...";
+      if (this.prop_transcription) this.prop_transcription.textContent = "Esperando tu orden...";
       if (this.prop_command_name) this.prop_command_name.textContent = "---";
       if (this.prop_code_badge) this.prop_code_badge.textContent = "Código: --";
       if (this.prop_duration_badge) this.prop_duration_badge.textContent = "Duración: --";
