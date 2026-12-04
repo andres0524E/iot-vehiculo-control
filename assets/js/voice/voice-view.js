@@ -54,6 +54,29 @@ export class VoiceViewController {
       on_estado_audio: (estado, texto) => {
         this.voz_ui.actualizar_estado_audio(estado, texto, this.audio_manager.grabando);
       },
+      on_estado_escucha: (activa, detalle) => {
+        this.voz_ui.actualizar_estado_escucha(activa, detalle);
+      },
+      on_transcripcion_continua: async ({ texto, es_final, tiene_wake, accion }) => {
+        if (!es_final) {
+          this.voz_ui.actualizar_transcripcion_viva(
+            tiene_wake ? `Activación "Gemi": "${texto}"...` : `Escuchado local (0 tokens): "${texto}"`
+          );
+          return;
+        }
+        const req_wake = this._requerir_wake_word();
+        if (req_wake && !tiene_wake) {
+          this.voz_ui.actualizar_transcripcion_viva(`Ignorado (sin "Gemi"): "${texto}"`);
+          return;
+        }
+        if (tiene_wake && !accion) {
+          this.voz_ui.actualizar_transcripcion_viva('Escuché "Gemi", falta la acción (ej. "Gemi, retrocede").');
+          return;
+        }
+        this.voz_ui.actualizar_transcripcion_viva(`Procesando orden: "${texto}"`);
+        this.voz_ui.registrar_consola("VOZ", `Frase detectada por escucha continua: "${texto}"`);
+        await this._interpretar_con_ia({ tipo: "texto", texto });
+      },
       on_nivel_onda: (samples) => {
         this.voz_ui.dibujar_onda(samples);
       },
@@ -107,8 +130,16 @@ export class VoiceViewController {
     this.cmd_controller.detener(motivo);
   }
 
+  _requerir_wake_word() {
+    const sw = document.getElementById("voz-switch-wakeword");
+    return sw ? Boolean(sw.checked) : true;
+  }
+
   al_salir_de_vista() {
     this.audio_manager.cancelar_grabacion();
+    if (this.audio_manager.escucha_activa) {
+      this.audio_manager.detener_escucha_continua("Micrófono cerrado al cambiar de pestaña");
+    }
     if (this.cmd_controller.armado && !this.cmd_controller.modo_local) {
       this.cmd_controller.desarmar_por_fallo("Cambio de pestaña: envío por voz pausado", true);
     } else {
@@ -134,6 +165,7 @@ export class VoiceViewController {
 
   async _interpretar_con_ia({ tipo, blob = null, mime_type = "audio/webm", duracion_s = 1.0, texto = "" }) {
     const proveedor = document.getElementById("voz-select-provider")?.value || "gemini";
+    const requerir_wake_word = this._requerir_wake_word();
     this.cmd_controller.marcar_interpretando(proveedor);
     this.voz_ui.mostrar_alerta_seguridad("");
 
@@ -141,9 +173,9 @@ export class VoiceViewController {
       let raw_resp = null;
       if (tipo === "texto") {
         if (this.ia_en_linea) {
-          raw_resp = await this.ai_client.interpretar_texto({ texto, proveedor });
+          raw_resp = await this.ai_client.interpretar_texto({ texto, proveedor, requerir_wake_word });
         } else if (this.cmd_controller.modo_local) {
-          raw_resp = interpretar_texto_local(texto, this.cmd_controller.catalogo);
+          raw_resp = interpretar_texto_local(texto, this.cmd_controller.catalogo, { requerir_wake_word });
           this.voz_ui.registrar_consola("INFO", "Modo Local sin servidor IA: texto interpretado con simulador local.");
         } else {
           throw new Error("Servicio auxiliar IA (/voice/interpret) sin conexión.");
@@ -154,10 +186,15 @@ export class VoiceViewController {
             "Servicio auxiliar IA (/voice/interpret) no detectado en EC2. Revisa URL IA en Opciones o prueba por texto en Modo Local."
           );
         }
-        raw_resp = await this.ai_client.interpretar_audio({ blob, mime_type, duracion_s, proveedor });
+        raw_resp = await this.ai_client.interpretar_audio({ blob, mime_type, duracion_s, proveedor, requerir_wake_word });
       }
 
-      const validada = validar_propuesta_ia(raw_resp, this.cmd_controller.catalogo, config.control_seguro);
+      const validada = validar_propuesta_ia(
+        raw_resp,
+        this.cmd_controller.catalogo,
+        config.control_seguro,
+        { requerir_wake_word }
+      );
       this.cmd_controller.recibir_propuesta(validada);
       if (!validada.valido) {
         this.voz_ui.mostrar_alerta_seguridad(validada.motivo, "warning");
@@ -177,6 +214,19 @@ export class VoiceViewController {
   }
 
   _vincular_eventos() {
+    document.getElementById("voz-btn-listen")?.addEventListener("click", async () => {
+      this.voz_ui.mostrar_alerta_seguridad("");
+      if (this.audio_manager.escucha_activa) {
+        this.audio_manager.detener_escucha_continua("Micrófono desactivado manualmente");
+        return;
+      }
+      try {
+        await this.audio_manager.iniciar_escucha_continua();
+      } catch (err) {
+        this.voz_ui.mostrar_alerta_seguridad(err.message, "warning");
+      }
+    });
+
     document.getElementById("voz-btn-record")?.addEventListener("click", async () => {
       this.voz_ui.mostrar_alerta_seguridad("");
       this.cmd_controller.marcar_grabando();
@@ -250,7 +300,9 @@ export class VoiceViewController {
         const input = document.getElementById("voz-input-text");
         if (input) input.value = phrase;
         const proveedor = document.getElementById("voz-select-provider")?.value || "gemini";
-        const resp = interpretar_texto_local(phrase, this.cmd_controller.catalogo);
+        const resp = interpretar_texto_local(phrase, this.cmd_controller.catalogo, {
+          requerir_wake_word: this._requerir_wake_word()
+        });
         resp.proveedor = `sim-${proveedor}`;
         this.cmd_controller.recibir_propuesta(resp);
       });
@@ -263,6 +315,9 @@ export class VoiceViewController {
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden) return;
       this.audio_manager.cancelar_grabacion();
+      if (this.audio_manager.escucha_activa) {
+        this.audio_manager.detener_escucha_continua("Micrófono cerrado al ocultar pantalla");
+      }
       if (this.cmd_controller.armado && !this.cmd_controller.modo_local) {
         this.cmd_controller.desarmar_por_fallo("Pantalla oculta (visibilitychange)", true);
       } else {

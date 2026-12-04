@@ -104,6 +104,17 @@ export function normalizar_texto_es(texto) {
     .trim();
 }
 
+export function extraer_orden_wake_word(texto) {
+  const texto_norm = normalizar_texto_es(texto);
+  const match = texto_norm.match(
+    /^(?:(?:oye|hey|hola|ok|okay|por favor)\s+)*(?:gemi|yemi|jemi|hemi|yeimi|gemis|gemini)\b[\s,:;.-]*(.*)$/
+  );
+  if (!match) {
+    return { detectada: false, accion: texto_norm, texto_norm };
+  }
+  return { detectada: true, accion: String(match[1] || "").trim(), texto_norm };
+}
+
 export function resolver_codigo_catalogo(codigo_raw, catalogo = config.catalogo_respaldo) {
   if (codigo_raw === null || codigo_raw === undefined || typeof codigo_raw === "boolean") {
     return null;
@@ -141,7 +152,8 @@ function rechazo(transcripcion, motivo, extras = {}) {
 export function validar_propuesta_ia(
   raw_json,
   catalogo = config.catalogo_respaldo,
-  limites = config.control_seguro
+  limites = config.control_seguro,
+  opciones = {}
 ) {
   if (!raw_json || typeof raw_json !== "object" || Array.isArray(raw_json)) {
     return rechazo("", "La respuesta JSON de IA tiene un formato inválido.");
@@ -172,13 +184,32 @@ export function validar_propuesta_ia(
   if (!norm) {
     return rechazo("", "No se reconoció una instrucción verbal clara.", extras);
   }
-  if (PATRONES_INYECCION.some((p) => norm.includes(p))) {
+
+  const wake = extraer_orden_wake_word(norm);
+  if (Boolean(opciones?.requerir_wake_word) && !wake.detectada) {
+    return rechazo(
+      transcripcion,
+      "Falta la palabra de activación 'Gemi' al inicio (ejemplo: 'Gemi, avanza').",
+      extras
+    );
+  }
+  if (wake.detectada && !wake.accion) {
+    return rechazo(
+      transcripcion,
+      "Escuché 'Gemi', pero faltó indicar la acción (ejemplo: 'Gemi, retrocede').",
+      extras
+    );
+  }
+
+  const texto_eval = wake.detectada ? wake.accion : norm;
+
+  if (PATRONES_INYECCION.some((p) => texto_eval.includes(p))) {
     return rechazo(transcripcion, "Instrucción rechazada por contener texto ajeno al catálogo.", extras);
   }
-  if (PATRONES_NEGACION.some((neg) => norm.includes(neg))) {
+  if (PATRONES_NEGACION.some((neg) => texto_eval.includes(neg))) {
     return rechazo(transcripcion, "Orden negada detectada: rechazada por seguridad.", extras);
   }
-  const padded = ` ${norm} `;
+  const padded = ` ${texto_eval} `;
   if (PATRONES_MULTIORDEN.some((sep) => padded.includes(sep))) {
     return rechazo(transcripcion, "Se detectaron múltiples instrucciones en una frase; di solo una.", extras);
   }
@@ -213,22 +244,69 @@ export function validar_propuesta_ia(
   };
 }
 
-export function interpretar_texto_local(texto, catalogo = config.catalogo_respaldo) {
-  const original = String(texto || "").trim();
-  const norm = normalizar_texto_es(original);
+function resolver_intencion_opuesta(cmd_norm) {
+  const es_opuesto = /\b(contrari[oa]|opuest[oa]|al reves|reves|sentido contrario|direccion contraria|lado contrario)\b/.test(
+    cmd_norm
+  );
+  if (!es_opuesto) return null;
 
-  if (!norm) {
+  if (/\b(palanca|cabina|torreta)\b/.test(cmd_norm)) {
+    if (/\b(izquierd[ao]?|izq)\b/.test(cmd_norm)) return "4";
+    if (/\b(derech[ao]?|der)\b/.test(cmd_norm)) return "3";
+  }
+  if (/\b(brazo|pala|cucharon)\b/.test(cmd_norm)) {
+    if (/\b(subir|sube|suba|subiendo|levantar|levanta|alza|arriba)\b/.test(cmd_norm)) return "5";
+    if (/\b(bajar|baja|baje|bajando|descender|desciende|abajo)\b/.test(cmd_norm)) return "6";
+  }
+  if (/\b(avanzar|avanza|avance|adelante|frente)\b/.test(cmd_norm)) return "2";
+  if (/\b(retroceder|retrocede|atras|reversa)\b/.test(cmd_norm)) return "1";
+  if (/\b(izquierd[ao]?|izq)\b/.test(cmd_norm)) return "7";
+  if (/\b(derech[ao]?|der)\b/.test(cmd_norm)) return "8";
+  return null;
+}
+
+export function interpretar_texto_local(texto, catalogo = config.catalogo_respaldo, opciones = {}) {
+  const original = String(texto || "").trim();
+  const wake = extraer_orden_wake_word(original);
+  const requerir_wake = Boolean(opciones?.requerir_wake_word);
+
+  if (!wake.texto_norm || (requerir_wake && !wake.detectada) || (wake.detectada && !wake.accion)) {
     return validar_propuesta_ia(
       { valido: false, transcripcion: original, codigo: null, duracion_ms: 0, proveedor: "local", modelo: "simulador-local", fuente: "simulacion_local" },
-      catalogo
+      catalogo,
+      config.control_seguro,
+      opciones
     );
   }
 
-  const padded = ` ${norm} `;
-  if (PATRONES_NEGACION.some((n) => norm.includes(n)) || PATRONES_MULTIORDEN.some((s) => padded.includes(s))) {
+  const cmd_norm = wake.detectada ? wake.accion : wake.texto_norm;
+  const padded = ` ${cmd_norm} `;
+  if (PATRONES_NEGACION.some((n) => cmd_norm.includes(n)) || PATRONES_MULTIORDEN.some((s) => padded.includes(s))) {
     return validar_propuesta_ia(
       { valido: false, transcripcion: original, codigo: null, duracion_ms: 0, proveedor: "local", modelo: "simulador-local", fuente: "simulacion_local" },
-      catalogo
+      catalogo,
+      config.control_seguro,
+      opciones
+    );
+  }
+
+  const codigo_opuesto = resolver_intencion_opuesta(cmd_norm);
+  if (codigo_opuesto) {
+    return validar_propuesta_ia(
+      {
+        valido: true,
+        transcripcion: original,
+        codigo: codigo_opuesto,
+        duracion_ms: 750,
+        motivo: `Interpretación semántica inversa: '${original}'`,
+        proveedor: "local",
+        modelo: "simulador-local",
+        latencia_ms: 2,
+        fuente: "simulacion_local"
+      },
+      catalogo,
+      config.control_seguro,
+      opciones
     );
   }
 
@@ -236,21 +314,21 @@ export function interpretar_texto_local(texto, catalogo = config.catalogo_respal
     { codigo: "13", pat: /(90|noventa).*(izquierda|izq)|(izquierda|izq).*(90|noventa)/ },
     { codigo: "14", pat: /(90|noventa).*(derecha|der)|(derecha|der).*(90|noventa)/ },
     { codigo: "15", pat: /(360|trescientos sesenta|vuelta completa)/ },
-    { codigo: "9", pat: /^(alto|para|parar|detente|detener|stop|detener todo)$|\b(alto|detente|detener|para todo|stop)\b/ },
+    { codigo: "9", pat: /^(alto|para|parar|detente|detener|stop|frena|detener todo)$|\b(alto|detente|detener|para todo|stop|quedate quieto|deja de mover)\b/ },
     { codigo: "6", pat: /\b(sube|subir|levanta|levantar|alza)\b.*\b(brazo|pala|cucharon)\b/ },
     { codigo: "5", pat: /\b(baja|bajar|desciende)\b.*\b(brazo|pala|cucharon)\b/ },
     { codigo: "3", pat: /\b(palanca|cabina|torreta)\b.*\b(izquierda|izq)\b|\b(izquierda|izq)\b.*\b(palanca|cabina)\b/ },
     { codigo: "4", pat: /\b(palanca|cabina|torreta)\b.*\b(derecha|der)\b|\b(derecha|der)\b.*\b(palanca|cabina)\b/ },
-    { codigo: "8", pat: /\b(gira|girar|dobla|vuelta)\b.*\b(izquierda|izq)\b|^izquierda$/ },
-    { codigo: "7", pat: /\b(gira|girar|dobla|vuelta)\b.*\b(derecha|der)\b|^derecha$/ },
-    { codigo: "1", pat: /\b(avanza|avanzar|adelante)\b/ },
+    { codigo: "8", pat: /\b(gira|girar|dobla|vuelta|ve)\b.*\b(izquierda|izq)\b|^izquierda$/ },
+    { codigo: "7", pat: /\b(gira|girar|dobla|vuelta|ve)\b.*\b(derecha|der)\b|^derecha$/ },
+    { codigo: "1", pat: /\b(avanza|avanzar|adelante|frente)\b/ },
     { codigo: "2", pat: /\b(retrocede|retroceder|atras|reversa)\b/ },
-    { codigo: "11", pat: /\b(luz|luces|led|foco|ilumina)\b/ },
-    { codigo: "10", pat: /\b(sonido|claxon|bocina|pita|toca)\b/ },
+    { codigo: "11", pat: /\b(luz|luces|led|foco|ilumina|alumbra|oscuro|oscuridad)\b/ },
+    { codigo: "10", pat: /\b(sonido|claxon|bocina|pita|toca|avisa|haz ruido)\b/ },
     { codigo: "12", pat: /\b(demo|rutina|secuencia)\b/ }
   ];
 
-  const coincidencia = reglas.find((r) => r.pat.test(norm));
+  const coincidencia = reglas.find((r) => r.pat.test(cmd_norm));
   if (!coincidencia) {
     return validar_propuesta_ia(
       {
@@ -263,7 +341,9 @@ export function interpretar_texto_local(texto, catalogo = config.catalogo_respal
         modelo: "simulador-local",
         fuente: "simulacion_local"
       },
-      catalogo
+      catalogo,
+      config.control_seguro,
+      opciones
     );
   }
 
@@ -278,7 +358,9 @@ export function interpretar_texto_local(texto, catalogo = config.catalogo_respal
       latencia_ms: 2,
       fuente: "simulacion_local"
     },
-    catalogo
+    catalogo,
+    config.control_seguro,
+    opciones
   );
 }
 
@@ -330,19 +412,21 @@ export class AiClient {
     }
   }
 
-  async interpretar_audio({ blob, mime_type = "audio/webm", duracion_s = 1.0, proveedor = "gemini" }) {
+  async interpretar_audio({ blob, mime_type = "audio/webm", duracion_s = 1.0, proveedor = "gemini", requerir_wake_word = true }) {
     const fd = new FormData();
     const ext = mime_type.includes("mp4") ? "m4a" : mime_type.includes("ogg") ? "ogg" : mime_type.includes("wav") ? "wav" : "webm";
     fd.append("audio", blob, `voz.${ext}`);
     fd.append("proveedor", String(proveedor || "gemini"));
     fd.append("duracion_s", String(duracion_s || 1.0));
+    fd.append("requerir_wake_word", String(Boolean(requerir_wake_word)));
     return await this._post_interpret(fd);
   }
 
-  async interpretar_texto({ texto, proveedor = "gemini" }) {
+  async interpretar_texto({ texto, proveedor = "gemini", requerir_wake_word = true }) {
     const fd = new FormData();
     fd.append("texto_prueba", String(texto || "").trim());
     fd.append("proveedor", String(proveedor || "gemini"));
+    fd.append("requerir_wake_word", String(Boolean(requerir_wake_word)));
     return await this._post_interpret(fd);
   }
 

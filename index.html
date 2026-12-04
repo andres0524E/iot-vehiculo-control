@@ -1388,6 +1388,11 @@
             <input class="form-check-input" type="checkbox" role="switch" id="voz-switch-arm-send">
             <label class="form-check-label small" for="voz-switch-arm-send">Enviar a AWS</label>
           </div>
+
+          <div class="form-check form-switch mb-0" title="Exige pronunciar 'Gemi' al iniciar una orden">
+            <input class="form-check-input" type="checkbox" role="switch" id="voz-switch-wakeword" checked>
+            <label class="form-check-label small" for="voz-switch-wakeword">Solo con "Gemi"</label>
+          </div>
         </div>
 
         <div class="safety-bar-stop">
@@ -1412,10 +1417,20 @@
 
           <div class="privacy-banner">
             <i class="bi bi-shield-check text-warning me-1" aria-hidden="true"></i>
-            El audio (máx. 8 s / 2 MB) se envía al servicio auxiliar IA únicamente al pulsar <strong>Grabar</strong>; no se almacena ni ejecuta órdenes sin tu confirmación.
+            En modo continuo (<strong>Activar escucha "Gemi"</strong>) el navegador escucha localmente con <strong>0 tokens</strong> hasta oír <strong>"Gemi, &lt;acción&gt;"</strong>. El audio manual (máx. 8 s / 2 MB) solo se envía si pulsas <strong>Grabar</strong>; desactiva el micrófono cuando quieras.
           </div>
 
           <canvas id="voz-waveform" class="waveform-canvas" width="540" height="76" aria-label="Visualizador de onda de voz"></canvas>
+
+          <div class="voice-listen-bar">
+            <button id="voz-btn-listen" type="button" class="btn btn-info text-dark flex-fill">
+              <i class="bi bi-ear-fill" aria-hidden="true"></i> Activar escucha "Gemi"
+            </button>
+          </div>
+
+          <div id="voz-live-transcript" class="live-transcript-bar font-monospace" aria-live="polite">
+            Escucha continua apagada. Activa el micrófono o usa texto de prueba.
+          </div>
 
           <div class="voice-controls-row">
             <button id="voz-btn-record" type="button" class="btn btn-warning text-dark voice-action-btn">
@@ -1465,7 +1480,7 @@
               <i class="bi bi-keyboard me-1" aria-hidden="true"></i> Entrada de texto de prueba (sin micrófono / fallback)
             </label>
             <div class="input-group input-group-sm">
-              <input id="voz-input-text" type="text" class="form-control bg-dark text-light border-secondary" placeholder="Ej: sube el brazo, avanza, no avances, avanza y gira...">
+              <input id="voz-input-text" type="text" class="form-control bg-dark text-light border-secondary" placeholder="Ej: Gemi, ve a la dirección contraria de adelante...">
               <button type="submit" class="btn btn-info text-dark fw-bold">Interpretar</button>
             </div>
           </form>
@@ -1483,15 +1498,15 @@
               </div>
 
               <div class="d-flex flex-wrap gap-1">
-                <button type="button" class="btn btn-sm btn-outline-warning" data-voz-sim="avanza">Avanza</button>
-                <button type="button" class="btn btn-sm btn-outline-warning" data-voz-sim="retrocede">Retrocede</button>
-                <button type="button" class="btn btn-sm btn-outline-warning" data-voz-sim="sube el brazo">Sube brazo</button>
-                <button type="button" class="btn btn-sm btn-outline-warning" data-voz-sim="baja el brazo">Baja brazo</button>
-                <button type="button" class="btn btn-sm btn-outline-info" data-voz-sim="gira a la izquierda">Gira izq.</button>
-                <button type="button" class="btn btn-sm btn-outline-info" data-voz-sim="palanca a la derecha">Palanca der.</button>
-                <button type="button" class="btn btn-sm btn-outline-info" data-voz-sim="prende la luz">Luz LED</button>
-                <button type="button" class="btn btn-sm btn-outline-danger" data-voz-sim="no avances">Negación (Rechazar)</button>
-                <button type="button" class="btn btn-sm btn-outline-danger" data-voz-sim="avanza y luego sube el brazo">Multiorden (Rechazar)</button>
+                <button type="button" class="btn btn-sm btn-outline-warning" data-voz-sim="Gemi, avanza">Gemi, avanza</button>
+                <button type="button" class="btn btn-sm btn-outline-warning" data-voz-sim="Gemi, ve a la dirección contraria de adelante">Opuesto: adelante (Retrocede)</button>
+                <button type="button" class="btn btn-sm btn-outline-warning" data-voz-sim="Gemi, haz lo contrario de subir el brazo">Opuesto: subir brazo (Baja)</button>
+                <button type="button" class="btn btn-sm btn-outline-info" data-voz-sim="Gemi, ve al lado contrario de la derecha">Opuesto: derecha (Gira izq.)</button>
+                <button type="button" class="btn btn-sm btn-outline-info" data-voz-sim="Gemi, está muy oscuro alumbra">Indirecta: alumbra (LED)</button>
+                <button type="button" class="btn btn-sm btn-outline-info" data-voz-sim="Gemi, sube el brazo">Gemi, sube brazo</button>
+                <button type="button" class="btn btn-sm btn-outline-danger" data-voz-sim="avanza hacia adelante">Sin "Gemi" (Ignorar)</button>
+                <button type="button" class="btn btn-sm btn-outline-danger" data-voz-sim="Gemi, no avances">Gemi, negación (Rechazar)</button>
+                <button type="button" class="btn btn-sm btn-outline-danger" data-voz-sim="Gemi, avanza y luego sube el brazo">Gemi, multiorden (Rechazar)</button>
               </div>
 
               <div class="d-flex justify-content-between align-items-center">

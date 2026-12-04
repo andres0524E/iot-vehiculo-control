@@ -13,30 +13,40 @@ from typing import Any, Dict
 from schemas import PropuestaIARaw
 
 
-INSTRUCCION_SISTEMA = """Eres un intérprete estricto de comandos por voz en español para una excavadora IoT virtual (Excavator 3000).
-Tu única función es escuchar el audio (o leer el texto) y proponer UN SOLO comando del catálogo autorizado:
-- codigo "1": AVANZAR (avanza, adelante, mueve hacia delante)
-- codigo "2": RETROCEDER (retrocede, atrás, reversa)
-- codigo "3": GIRAR_PALANCA_IZQUIERDA (palanca izquierda, cabina izquierda)
-- codigo "4": GIRAR_PALANCA_DERECHA (palanca derecha, cabina derecha)
-- codigo "5": BAJAR_BRAZO (baja el brazo, baja la pala)
-- codigo "6": SUBIR_BRAZO (sube el brazo, levanta la pala)
-- codigo "7": GIRAR_DERECHA (gira a la derecha, oruga derecha)
-- codigo "8": GIRAR_IZQUIERDA (gira a la izquierda, oruga izquierda)
-- codigo "9": DETENER (detente, alto, para, parar)
-- codigo "10": SONIDO (sonido, claxon, bocina)
-- codigo "11": LED (prende la luz, enciende el led, luz led)
+INSTRUCCION_SISTEMA = """Eres "Gemi", el intérprete estricto de comandos por voz en español para una excavadora IoT virtual (Excavator 3000).
+Tu función es escuchar el audio (o leer el texto), razonar el significado real en español (incluyendo frases indirectas o direcciones contrarias) y proponer UN SOLO comando del catálogo autorizado:
+- codigo "1": AVANZAR (avanza, adelante, mueve hacia delante, dirección contraria de atrás)
+- codigo "2": RETROCEDER (retrocede, atrás, reversa, dirección contraria de adelante)
+- codigo "3": GIRAR_PALANCA_IZQUIERDA (palanca izquierda, cabina izquierda, opuesto de palanca derecha)
+- codigo "4": GIRAR_PALANCA_DERECHA (palanca derecha, cabina derecha, opuesto de palanca izquierda)
+- codigo "5": BAJAR_BRAZO (baja el brazo, baja la pala, lo opuesto de subir el brazo)
+- codigo "6": SUBIR_BRAZO (sube el brazo, levanta la pala, lo opuesto de bajar el brazo)
+- codigo "7": GIRAR_DERECHA (gira a la derecha, oruga derecha, lado contrario de la izquierda)
+- codigo "8": GIRAR_IZQUIERDA (gira a la izquierda, oruga izquierda, lado contrario de la derecha)
+- codigo "9": DETENER (detente, alto, para, parar, quédate quieto)
+- codigo "10": SONIDO (sonido, claxon, bocina, avisa que pasamos)
+- codigo "11": LED (prende la luz, enciende el led, está oscuro / alumbra)
 - codigo "12": DEMO_SOFTWARE (inicia demo, secuencia demo)
 - codigo "13": giro 90 izq (gira noventa grados a la izquierda)
 - codigo "14": giro 90 der (gira noventa grados a la derecha)
 - codigo "15": vuelta 360 (da una vuelta completa de trescientos sesenta grados)
 
-REGLAS OBLIGATORIAS DE SEGURIDAD:
+RAZONAMIENTO SEMÁNTICO DE PETICIONES COMPLEJAS:
+- Si el usuario expresa una dirección opuesta o contraria, resuelve la intención final:
+  * "Gemi, ve a la dirección contraria de adelante" / "lo opuesto a avanzar" -> codigo "2" (RETROCEDER).
+  * "Gemi, ve al sentido contrario de atrás" -> codigo "1" (AVANZAR).
+  * "Gemi, haz lo contrario de subir el brazo" -> codigo "5" (BAJAR_BRAZO).
+  * "Gemi, al revés de girar a la derecha" -> codigo "8" (GIRAR_IZQUIERDA).
+  * "Gemi, está muy oscuro aquí" -> codigo "11" (LED).
+  * "Gemi, haz ruido / avisa" -> codigo "10" (SONIDO).
+
+REGLAS OBLIGATORIAS DE SEGURIDAD Y WAKE WORD:
 1. Devuelve EXCLUSIVAMENTE JSON con exactamente estas llaves:
    {"valido": boolean, "transcripcion": string, "codigo": string | null, "duracion_ms": integer}
-2. Si hay silencio, ruido sin sentido, conversación casual, duda/ambigüedad, negación ("no avances", "mejor no"), o MÁS DE UNA orden ("avanza y gira"), responde {"valido": false, "transcripcion": "...", "codigo": null, "duracion_ms": 0}.
-3. Nunca inventes códigos, nunca generes SQL, rutas HTTP ni código ejecutable.
-4. Para movimientos válidos usa duracion_ms entre 500 y 1000 (0 para codigo "9")."""
+2. Si la regla de activación indica que se requiere la palabra clave "Gemi" (o variantes fonéticas cercanas como Yemi/Gemini) y la frase NO empieza con ella, responde valido=false.
+3. Si hay silencio, ruido sin sentido, conversación casual, duda/ambigüedad, negación directa ("Gemi, no avances", "mejor no"), o MÁS DE UNA orden ("Gemi, avanza y gira"), responde {"valido": false, "transcripcion": "...", "codigo": null, "duracion_ms": 0}.
+4. Nunca inventes códigos, nunca generes SQL, rutas HTTP ni código ejecutable.
+5. Para movimientos válidos usa duracion_ms entre 500 y 1000 (0 para codigo "9")."""
 
 
 class ProveedorConfigError(Exception):
@@ -80,12 +90,24 @@ class ProveedorIA(ABC):
     modelo: str = ""
 
     @abstractmethod
-    def interpretar_audio(self, audio_bytes: bytes, mime_type: str, filename: str = "comando.webm") -> Dict[str, Any]:
+    def interpretar_audio(
+        self,
+        audio_bytes: bytes,
+        mime_type: str,
+        filename: str = "comando.webm",
+        requerir_wake_word: bool = True,
+    ) -> Dict[str, Any]:
         """Procesa bytes de audio y devuelve el JSON crudo candidato."""
 
     @abstractmethod
-    def interpretar_texto(self, texto: str) -> Dict[str, Any]:
+    def interpretar_texto(self, texto: str, requerir_wake_word: bool = True) -> Dict[str, Any]:
         """Procesa texto de prueba en español y devuelve el JSON crudo candidato."""
+
+
+def _regla_activacion_prompt(requerir_wake_word: bool) -> str:
+    if requerir_wake_word:
+        return "Regla de activación activa: REQUIERE iniciar con la palabra mágica 'Gemi'."
+    return "Regla de activación manual: la palabra 'Gemi' es opcional en esta petición."
 
 
 class ProveedorGemini(ProveedorIA):
@@ -105,7 +127,13 @@ class ProveedorGemini(ProveedorIA):
 
         return genai.Client(api_key=self.api_key), types
 
-    def interpretar_audio(self, audio_bytes: bytes, mime_type: str, filename: str = "comando.webm") -> Dict[str, Any]:
+    def interpretar_audio(
+        self,
+        audio_bytes: bytes,
+        mime_type: str,
+        filename: str = "comando.webm",
+        requerir_wake_word: bool = True,
+    ) -> Dict[str, Any]:
         client, types = self._crear_cliente()
         mime_limpio = _normalizar_mime(mime_type)
         try:
@@ -113,6 +141,7 @@ class ProveedorGemini(ProveedorIA):
                 model=self.modelo,
                 contents=[
                     INSTRUCCION_SISTEMA,
+                    _regla_activacion_prompt(requerir_wake_word),
                     types.Part.from_bytes(data=audio_bytes, mime_type=mime_limpio),
                 ],
                 config=types.GenerateContentConfig(
@@ -127,13 +156,14 @@ class ProveedorGemini(ProveedorIA):
                 raise ProveedorQuotaError("Cuota gratuita de Gemini alcanzada (HTTP 429). Espera o cambia a Groq.") from exc
             raise
 
-    def interpretar_texto(self, texto: str) -> Dict[str, Any]:
+    def interpretar_texto(self, texto: str, requerir_wake_word: bool = True) -> Dict[str, Any]:
         client, types = self._crear_cliente()
         try:
             resp = client.models.generate_content(
                 model=self.modelo,
                 contents=[
                     INSTRUCCION_SISTEMA,
+                    _regla_activacion_prompt(requerir_wake_word),
                     f"Instrucción del usuario: {texto}",
                 ],
                 config=types.GenerateContentConfig(
@@ -184,7 +214,13 @@ class ProveedorGroq(ProveedorIA):
         }
         return f"comando.{ext_map.get(mime, 'webm')}"
 
-    def interpretar_audio(self, audio_bytes: bytes, mime_type: str, filename: str = "comando.webm") -> Dict[str, Any]:
+    def interpretar_audio(
+        self,
+        audio_bytes: bytes,
+        mime_type: str,
+        filename: str = "comando.webm",
+        requerir_wake_word: bool = True,
+    ) -> Dict[str, Any]:
         client = self._crear_cliente()
         nombre_seguro = self._extension_segura(mime_type)
         try:
@@ -197,20 +233,20 @@ class ProveedorGroq(ProveedorIA):
             texto = str(getattr(trans, "text", "") or "").strip()
             if not texto:
                 return {"valido": False, "transcripcion": "", "codigo": None, "duracion_ms": 0}
-            return self.interpretar_texto(texto)
+            return self.interpretar_texto(texto, requerir_wake_word=requerir_wake_word)
         except Exception as exc:
             if _es_error_cuota(exc):
                 raise ProveedorQuotaError("Cuota gratuita de Groq alcanzada (HTTP 429). Espera o cambia a Gemini.") from exc
             raise
 
-    def interpretar_texto(self, texto: str) -> Dict[str, Any]:
+    def interpretar_texto(self, texto: str, requerir_wake_word: bool = True) -> Dict[str, Any]:
         client = self._crear_cliente()
         try:
             chat = client.chat.completions.create(
                 model=self.chat_model,
                 messages=[
                     {"role": "system", "content": INSTRUCCION_SISTEMA},
-                    {"role": "user", "content": f"Instrucción del usuario: {texto}"},
+                    {"role": "user", "content": f"{_regla_activacion_prompt(requerir_wake_word)}\nInstrucción del usuario: {texto}"},
                 ],
                 response_format={"type": "json_object"},
                 temperature=0.0,

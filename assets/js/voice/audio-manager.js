@@ -2,6 +2,7 @@
  * Gestor de Captura de Audio del Micrófono para la pestaña Voz IA de CONTROL.
  */
 import { voice_config as config } from "./voice-config.js";
+import { extraer_orden_wake_word } from "./ai-client.js";
 
 const CANDIDATOS_MIME = [
   "audio/webm;codecs=opus",
@@ -15,6 +16,8 @@ const CANDIDATOS_MIME = [
 export class AudioManager {
   constructor(callbacks = {}) {
     this.on_estado_audio = callbacks.on_estado_audio || null;
+    this.on_estado_escucha = callbacks.on_estado_escucha || null;
+    this.on_transcripcion_continua = callbacks.on_transcripcion_continua || null;
     this.on_nivel_onda = callbacks.on_nivel_onda || null;
     this.on_grabacion_completa = callbacks.on_grabacion_completa || null;
     this.on_error = callbacks.on_error || null;
@@ -25,6 +28,8 @@ export class AudioManager {
 
     this.stream = null;
     this.media_recorder = null;
+    this.speech_rec = null;
+    this.timer_reinicio_rec = null;
     this.audio_context = null;
     this.analyser = null;
     this.raf_id = null;
@@ -33,9 +38,21 @@ export class AudioManager {
 
     this.chunks = [];
     this.grabando = false;
+    this.escucha_activa = false;
     this.cancelada = false;
     this.inicio_ms = 0;
+    this._ultimo_wake_ts = 0;
+    this._ultima_frase_final = "";
     this.mime_seleccionado = "audio/webm";
+  }
+
+  soporta_escucha_continua() {
+    const SpeechRec =
+      typeof window !== "undefined" ? window.SpeechRecognition || window.webkitSpeechRecognition : null;
+    return {
+      soporta: Boolean(SpeechRec),
+      contexto_seguro: this.diagnosticar_soporte().contexto_seguro
+    };
   }
 
   diagnosticar_soporte() {
@@ -64,8 +81,141 @@ export class AudioManager {
     return "";
   }
 
+  async iniciar_escucha_continua() {
+    if (this.escucha_activa) return;
+    if (this.grabando) {
+      this.cancelar_grabacion();
+    }
+
+    const soporte = this.soporta_escucha_continua();
+    if (!soporte.contexto_seguro) {
+      const msg = "La escucha continua requiere HTTPS o localhost.";
+      this.on_error?.(msg);
+      throw new Error(msg);
+    }
+    if (!soporte.soporta) {
+      const msg = "Tu navegador no soporta escucha continua local (usa Chrome/Edge o el botón Grabar).";
+      this.on_error?.(msg);
+      throw new Error(msg);
+    }
+
+    try {
+      this.stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true
+        }
+      });
+    } catch (err) {
+      const denegado = err?.name === "NotAllowedError" || err?.name === "PermissionDeniedError";
+      const msg = denegado
+        ? "Permiso de micrófono denegado. Habilítalo para activar la escucha con 'Gemi'."
+        : `No se pudo abrir el micrófono (${err?.message || "sin acceso"}).`;
+      this.on_estado_escucha?.(false, denegado ? "Permiso denegado" : "Sin micrófono");
+      this.on_error?.(msg);
+      throw new Error(msg);
+    }
+
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const rec = new SpeechRec();
+    rec.lang = "es-MX";
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.maxAlternatives = 1;
+
+    this.escucha_activa = true;
+    this.speech_rec = rec;
+    this._iniciar_visualizador_onda(this.stream);
+
+    rec.onresult = (event) => {
+      if (!this.escucha_activa) return;
+      for (let i = event.resultIndex; i < event.results.length; i += 1) {
+        const res = event.results[i];
+        const texto = String(res?.[0]?.transcript || "").trim();
+        if (!texto) continue;
+        const wake = extraer_orden_wake_word(texto);
+        if (res.isFinal) {
+          const ahora = Date.now();
+          if (texto.toLowerCase() === this._ultima_frase_final && ahora - this._ultimo_wake_ts < 1100) {
+            continue;
+          }
+          this._ultima_frase_final = texto.toLowerCase();
+          this._ultimo_wake_ts = ahora;
+          this.on_transcripcion_continua?.({
+            texto,
+            es_final: true,
+            tiene_wake: wake.detectada,
+            accion: wake.accion
+          });
+        } else {
+          this.on_transcripcion_continua?.({
+            texto,
+            es_final: false,
+            tiene_wake: wake.detectada,
+            accion: wake.accion
+          });
+        }
+      }
+    };
+
+    rec.onerror = (ev) => {
+      if (!this.escucha_activa) return;
+      const err_code = ev?.error || "";
+      if (err_code === "not-allowed" || err_code === "service-not-allowed") {
+        this.detener_escucha_continua("Permiso de micrófono bloqueado");
+        this.on_error?.("Permiso de micrófono bloqueado por el navegador.");
+      } else if (err_code && err_code !== "no-speech" && err_code !== "aborted") {
+        this.on_log?.("WARN", `Reconocimiento continuo: ${err_code} (reintentando localmente).`);
+      }
+    };
+
+    rec.onend = () => {
+      if (!this.escucha_activa) return;
+      clearTimeout(this.timer_reinicio_rec);
+      this.timer_reinicio_rec = setTimeout(() => {
+        if (!this.escucha_activa || !this.speech_rec) return;
+        try {
+          this.speech_rec.start();
+        } catch (_err) {}
+      }, 220);
+    };
+
+    try {
+      rec.start();
+      this.on_estado_escucha?.(true, "Escuchando 'Gemi' (0 tokens)");
+      this.on_estado_audio?.("online", "Micrófono abierto (di 'Gemi, ...')");
+      this.on_log?.("VOZ", "Escucha continua local activada: di 'Gemi, <acción>'. Costo Gemini en espera: 0 tokens.");
+    } catch (err) {
+      this.detener_escucha_continua("No se pudo iniciar escucha");
+      throw err;
+    }
+  }
+
+  detener_escucha_continua(detalle = "Micrófono desactivado") {
+    this.escucha_activa = false;
+    if (this.timer_reinicio_rec) {
+      clearTimeout(this.timer_reinicio_rec);
+      this.timer_reinicio_rec = null;
+    }
+    if (this.speech_rec) {
+      try {
+        this.speech_rec.onend = null;
+        this.speech_rec.stop();
+      } catch (_err) {}
+      this.speech_rec = null;
+    }
+    this.liberar_recursos();
+    this.on_estado_escucha?.(false, detalle);
+    this.on_estado_audio?.("neutral", "Micrófono cerrado");
+    this.on_log?.("INFO", "Escucha continua detenida (micrófono cerrado).");
+  }
+
   async iniciar_grabacion() {
     if (this.grabando) return;
+    if (this.escucha_activa) {
+      this.detener_escucha_continua("Pausado para grabación manual");
+    }
     const diag = this.diagnosticar_soporte();
 
     if (!diag.contexto_seguro) {
@@ -216,7 +366,7 @@ export class AudioManager {
 
       const data_array = new Uint8Array(this.analyser.frequencyBinCount);
       const tick = () => {
-        if (!this.grabando || !this.analyser) return;
+        if ((!this.grabando && !this.escucha_activa) || !this.analyser) return;
         this.analyser.getByteTimeDomainData(data_array);
         this.on_nivel_onda?.(data_array);
         this.raf_id = requestAnimationFrame(tick);
@@ -227,6 +377,18 @@ export class AudioManager {
 
   liberar_recursos() {
     this.grabando = false;
+    this.escucha_activa = false;
+    if (this.timer_reinicio_rec) {
+      clearTimeout(this.timer_reinicio_rec);
+      this.timer_reinicio_rec = null;
+    }
+    if (this.speech_rec) {
+      try {
+        this.speech_rec.onend = null;
+        this.speech_rec.stop();
+      } catch (_err) {}
+      this.speech_rec = null;
+    }
     if (this.timer_limite) {
       clearTimeout(this.timer_limite);
       this.timer_limite = null;

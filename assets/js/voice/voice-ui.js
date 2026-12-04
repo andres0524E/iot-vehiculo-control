@@ -44,9 +44,12 @@ export class VoiceUiManager {
     this.ind_ia_badge = document.getElementById("voz-ind-ia-badge");
     this.switch_local_mode = document.getElementById("voz-switch-local-mode");
     this.switch_arm_send = document.getElementById("voz-switch-arm-send");
+    this.switch_wakeword = document.getElementById("voz-switch-wakeword");
     this.select_provider = document.getElementById("voz-select-provider");
     this.safety_alert = document.getElementById("voz-safety-alert");
 
+    this.btn_listen = document.getElementById("voz-btn-listen");
+    this.live_transcript = document.getElementById("voz-live-transcript");
     this.btn_record = document.getElementById("voz-btn-record");
     this.btn_finish = document.getElementById("voz-btn-finish");
     this.btn_cancel_rec = document.getElementById("voz-btn-cancel");
@@ -125,6 +128,31 @@ export class VoiceUiManager {
     if (this.btn_record) this.btn_record.disabled = grabando;
     if (this.btn_finish) this.btn_finish.disabled = !grabando;
     if (this.btn_cancel_rec) this.btn_cancel_rec.disabled = !grabando;
+  }
+
+  actualizar_estado_escucha(activa, detalle = "") {
+    if (this.btn_listen) {
+      this.btn_listen.classList.toggle("is-listening", Boolean(activa));
+      this.btn_listen.classList.toggle("btn-info", !activa);
+      this.btn_listen.classList.toggle("text-dark", !activa);
+      this.btn_listen.replaceChildren();
+      const icon = document.createElement("i");
+      icon.className = activa ? "bi bi-mic-mute-fill" : "bi bi-ear-fill";
+      icon.setAttribute("aria-hidden", "true");
+      this.btn_listen.appendChild(icon);
+      this.btn_listen.appendChild(
+        document.createTextNode(activa ? ' Desactivar micrófono ("Gemi" ON)' : ' Activar escucha "Gemi"')
+      );
+    }
+    if (detalle && this.live_transcript) {
+      this.live_transcript.textContent = String(detalle);
+    }
+  }
+
+  actualizar_transcripcion_viva(texto) {
+    if (this.live_transcript) {
+      this.live_transcript.textContent = String(texto || "");
+    }
   }
 
   dibujar_onda(samples = null) {

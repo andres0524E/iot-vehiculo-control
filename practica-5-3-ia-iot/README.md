@@ -148,8 +148,11 @@ Recarga Nginx (`sudo nginx -t && sudo systemctl reload nginx`) sin reiniciar ni 
 - **Compatibilidad Android / iOS:**
   - Requiere `https://` obligatorio (GitHub Pages o Vercel); `audio-manager.js` negocia automáticamente `audio/webm;codecs=opus` en Android/Desktop y `audio/mp4` en iOS Safari mediante `MediaRecorder.isTypeSupported()`.
   - Si el navegador carece de micrófono o el usuario niega permiso, permanece disponible la **entrada de texto de prueba** claramente identificada.
-- **Checklist de seguridad:**
+- **Checklist de seguridad y palabra clave `"Gemi"`:**
   - [x] Sin secretos ni claves IA en el frontend o repositorio; `.env` excluido por `.gitignore`.
+  - [x] **Escucha continua local con palabra clave `"Gemi"` (`SpeechRecognition`):** permanece atenta consumiendo **0 tokens** en reposo y descarta frases cotidianas sin `"Gemi"`; incluye botón explícito **Activar / Desactivar micrófono** para cerrarlo por completo cuando no se utilice.
+  - [x] **Razonamiento de direcciones contrarias:** frases como `"Gemi, ve a la dirección contraria de adelante"` (`RETROCEDER`), `"Gemi, haz lo opuesto de subir el brazo"` (`BAJAR_BRAZO`) o `"Gemi, está muy oscuro alumbra"` (`LED`) se traducen tanto por Gemini/Groq como por el simulador local.
+  - [x] **Consumo estimado en Gemini (`gemini-2.5-flash`):** audio ~`32 tokens/segundo` (~64–160 tokens para un clip de 2–5 s) + ~350–450 tokens de instrucción del sistema + ~35 tokens JSON de respuesta (`~450–650 tokens` totales por consulta de audio; `0 tokens` en espera local).
   - [x] Validación estricta de tamaño (`<= 2 MB`), duración (`<= 8 s`), MIME permitido y rate limiting en backend.
   - [x] Rechazo automático de negaciones, órdenes múltiples, ambigüedad y códigos inventados.
   - [x] Toda salida remota/IA se inyecta con `textContent`.

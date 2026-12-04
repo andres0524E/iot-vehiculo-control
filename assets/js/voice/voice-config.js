@@ -46,19 +46,19 @@ export const voice_config = {
   ],
 
   guia_frases: [
-    { codigo: "1", comando: "Avanzar", ejemplos: '"Avanza", "Mueve hacia delante"', duracion: "Continuo hasta Detener" },
-    { codigo: "2", comando: "Retroceder", ejemplos: '"Retrocede", "Ve hacia atrás"', duracion: "Continuo hasta Detener" },
-    { codigo: "8", comando: "Giro a la izquierda", ejemplos: '"Gira a la izquierda"', duracion: "Continuo hasta Detener" },
-    { codigo: "7", comando: "Giro a la derecha", ejemplos: '"Gira a la derecha"', duracion: "Continuo hasta Detener" },
-    { codigo: "3", comando: "Palanca izquierda", ejemplos: '"Gira la palanca a la izquierda", "Cabina izquierda"', duracion: "Continuo hasta Detener" },
-    { codigo: "4", comando: "Palanca derecha", ejemplos: '"Gira la palanca a la derecha", "Cabina derecha"', duracion: "Continuo hasta Detener" },
-    { codigo: "6", comando: "Subir brazo", ejemplos: '"Sube el brazo", "Levanta la pala"', duracion: "Pulso 500–1000 ms -> Detener" },
-    { codigo: "5", comando: "Bajar brazo", ejemplos: '"Baja el brazo", "Baja la pala"', duracion: "Pulso 500–1000 ms -> Detener" },
-    { codigo: "11", comando: "Luz LED", ejemplos: '"Prende la luz", "Enciende el LED"', duracion: "Pulso auxiliar" },
-    { codigo: "10", comando: "Sonido", ejemplos: '"Toca el claxon", "Activa sonido"', duracion: "Pulso auxiliar" },
-    { codigo: "13", comando: "Giro 90° izq.", ejemplos: '"Gira noventa grados a la izquierda"', duracion: "Pulso auxiliar" },
-    { codigo: "14", comando: "Giro 90° der.", ejemplos: '"Gira noventa grados a la derecha"', duracion: "Pulso auxiliar" },
-    { codigo: "15", comando: "Vuelta 360°", ejemplos: '"Da una vuelta completa de 360"', duracion: "Pulso auxiliar" },
-    { codigo: "9", comando: "Detener", ejemplos: '"Detente", "Alto", "Para todo"', duracion: "Directo / prioritario" }
+    { codigo: "1", comando: "Avanzar", ejemplos: '"Gemi, avanza", "Gemi, sentido contrario de atrás"', duracion: "Continuo hasta Detener" },
+    { codigo: "2", comando: "Retroceder", ejemplos: '"Gemi, retrocede", "Gemi, dirección contraria de adelante"', duracion: "Continuo hasta Detener" },
+    { codigo: "8", comando: "Giro a la izquierda", ejemplos: '"Gemi, gira izquierda", "Gemi, lado contrario de derecha"', duracion: "Continuo hasta Detener" },
+    { codigo: "7", comando: "Giro a la derecha", ejemplos: '"Gemi, gira derecha", "Gemi, lado opuesto de izquierda"', duracion: "Continuo hasta Detener" },
+    { codigo: "3", comando: "Palanca izquierda", ejemplos: '"Gemi, palanca izquierda", "Gemi, cabina opuesta a derecha"', duracion: "Continuo hasta Detener" },
+    { codigo: "4", comando: "Palanca derecha", ejemplos: '"Gemi, palanca derecha", "Gemi, cabina opuesta a izquierda"', duracion: "Continuo hasta Detener" },
+    { codigo: "6", comando: "Subir brazo", ejemplos: '"Gemi, sube el brazo", "Gemi, opuesto de bajar pala"', duracion: "Pulso 500–1000 ms -> Detener" },
+    { codigo: "5", comando: "Bajar brazo", ejemplos: '"Gemi, baja el brazo", "Gemi, lo contrario de subir brazo"', duracion: "Pulso 500–1000 ms -> Detener" },
+    { codigo: "11", comando: "Luz LED", ejemplos: '"Gemi, prende la luz", "Gemi, está oscuro alumbra"', duracion: "Pulso auxiliar" },
+    { codigo: "10", comando: "Sonido", ejemplos: '"Gemi, toca el claxon", "Gemi, avisa que pasamos"', duracion: "Pulso auxiliar" },
+    { codigo: "13", comando: "Giro 90° izq.", ejemplos: '"Gemi, gira noventa grados a la izquierda"', duracion: "Pulso auxiliar" },
+    { codigo: "14", comando: "Giro 90° der.", ejemplos: '"Gemi, gira noventa grados a la derecha"', duracion: "Pulso auxiliar" },
+    { codigo: "15", comando: "Vuelta 360°", ejemplos: '"Gemi, da una vuelta completa de 360"', duracion: "Pulso auxiliar" },
+    { codigo: "9", comando: "Detener", ejemplos: '"Gemi, detente", "Gemi, quédate quieto"', duracion: "Directo / prioritario" }
   ]
 };

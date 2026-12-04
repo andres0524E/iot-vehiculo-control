@@ -470,6 +470,58 @@ body {
   gap: 3px;
 }
 
+.voice-listen-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#btn-voice-listen {
+  min-height: 40px;
+  font-weight: 800;
+  font-size: 0.82rem;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+#btn-voice-listen.is-listening {
+  background: linear-gradient(180deg, #df4b52, #b92b32);
+  border-color: #6b1a20;
+  color: #fff;
+  animation: voice-listen-pulse 1.5s infinite ease-in-out;
+}
+
+@keyframes voice-listen-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(223, 75, 82, 0.55);
+  }
+  50% {
+    box-shadow: 0 0 0 7px rgba(223, 75, 82, 0);
+  }
+}
+
+.live-transcript-bar {
+  background: #101218;
+  border: 1.5px solid #2b2f3c;
+  border-radius: 9px;
+  padding: 5px 9px;
+  font-size: 0.74rem;
+  color: #a9d9ff;
+  min-height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#switch-wakeword:checked {
+  background-color: #209cee;
+  border-color: #0e4f7a;
+}
+
 .log-row {
   display: flex;
   gap: 6px;

@@ -3,7 +3,8 @@ import { config } from "../frontend/js/config.js";
 import {
   validar_propuesta_ia,
   interpretar_texto_local,
-  resolver_codigo_catalogo
+  resolver_codigo_catalogo,
+  extraer_orden_wake_word
 } from "../frontend/js/ai-client.js";
 import { VoiceCommandController, ESTADOS_VOZ } from "../frontend/js/command-controller.js";
 
@@ -162,6 +163,63 @@ test("6. Pulso acotado en brazo + STOP directo independiente de IA y desarme por
   assert.equal(ctrl.estado_actual, ESTADOS_VOZ.ERROR);
   ctrl.establecer_disponibilidad_red({ ws: true });
   assert.deepEqual(enviados, [6, 9, 1], "Al reconectar WSS no debe reenviar comandos pendientes");
+});
+
+test("7. Palabra clave 'Gemi': exige activación cuando está activa y filtra negaciones", () => {
+  const sin_wake = interpretar_texto_local("avanza hacia adelante", config.catalogo_respaldo, {
+    requerir_wake_word: true
+  });
+  assert.equal(sin_wake.valido, false);
+
+  const solo_gemi = interpretar_texto_local("Gemi", config.catalogo_respaldo, { requerir_wake_word: true });
+  assert.equal(solo_gemi.valido, false);
+
+  const con_gemi = interpretar_texto_local("Oye Gemi, sube el brazo", config.catalogo_respaldo, {
+    requerir_wake_word: true
+  });
+  assert.equal(con_gemi.valido, true);
+  assert.equal(con_gemi.codigo, "6");
+
+  const gemi_neg = interpretar_texto_local("Gemi, no avances", config.catalogo_respaldo, {
+    requerir_wake_word: true
+  });
+  assert.equal(gemi_neg.valido, false);
+
+  const wake = extraer_orden_wake_word("Hey Gemini, retrocede");
+  assert.equal(wake.detectada, true);
+  assert.equal(wake.accion, "retrocede");
+});
+
+test("8. Peticiones complejas de dirección contraria e indirectas con 'Gemi'", () => {
+  const r_atras = interpretar_texto_local(
+    "Gemi, ve a la dirección contraria de adelante",
+    config.catalogo_respaldo,
+    { requerir_wake_word: true }
+  );
+  assert.equal(r_atras.valido, true);
+  assert.equal(r_atras.codigo, "2");
+
+  const r_baja = interpretar_texto_local(
+    "Gemi, haz lo contrario de subir el brazo",
+    config.catalogo_respaldo,
+    { requerir_wake_word: true }
+  );
+  assert.equal(r_baja.valido, true);
+  assert.equal(r_baja.codigo, "5");
+
+  const r_izq = interpretar_texto_local(
+    "Gemi, ve al lado contrario de la derecha",
+    config.catalogo_respaldo,
+    { requerir_wake_word: true }
+  );
+  assert.equal(r_izq.valido, true);
+  assert.equal(r_izq.codigo, "8");
+
+  const r_luz = interpretar_texto_local("Gemi, está muy oscuro alumbra", config.catalogo_respaldo, {
+    requerir_wake_word: true
+  });
+  assert.equal(r_luz.valido, true);
+  assert.equal(r_luz.codigo, "11");
 });
 
 for (const t of pruebas) {

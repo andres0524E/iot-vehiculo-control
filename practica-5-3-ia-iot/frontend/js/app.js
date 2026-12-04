@@ -84,6 +84,29 @@ const audio_manager = new AudioManager({
   on_estado_audio: (estado, texto) => {
     ui.actualizar_estado_audio(estado, texto, audio_manager.grabando);
   },
+  on_estado_escucha: (activa, detalle) => {
+    ui.actualizar_estado_escucha(activa, detalle);
+  },
+  on_transcripcion_continua: async ({ texto, es_final, tiene_wake, accion }) => {
+    if (!es_final) {
+      ui.actualizar_transcripcion_viva(
+        tiene_wake ? `Activación "Gemi": "${texto}"...` : `Escuchado local (0 tokens): "${texto}"`
+      );
+      return;
+    }
+    const req_wake = requerir_wake_word();
+    if (req_wake && !tiene_wake) {
+      ui.actualizar_transcripcion_viva(`Ignorado (sin "Gemi"): "${texto}"`);
+      return;
+    }
+    if (tiene_wake && !accion) {
+      ui.actualizar_transcripcion_viva('Escuché "Gemi", falta la acción (ej. "Gemi, retrocede").');
+      return;
+    }
+    ui.actualizar_transcripcion_viva(`Procesando orden: "${texto}"`);
+    ui.registrar_consola("VOZ", `Frase detectada por escucha continua: "${texto}"`);
+    await interpretar_con_ia({ tipo: "texto", texto });
+  },
   on_nivel_onda: (samples) => {
     ui.dibujar_onda(samples);
   },
@@ -100,8 +123,14 @@ const audio_manager = new AudioManager({
   }
 });
 
+function requerir_wake_word() {
+  const sw = document.getElementById("switch-wakeword");
+  return sw ? Boolean(sw.checked) : true;
+}
+
 async function interpretar_con_ia({ tipo, blob = null, mime_type = "audio/webm", duracion_s = 1.0, texto = "" }) {
   const proveedor = document.getElementById("select-provider")?.value || "gemini";
+  const req_wake = requerir_wake_word();
   cmd_controller.marcar_interpretando(proveedor);
   ui.mostrar_alerta_seguridad("");
 
@@ -109,9 +138,9 @@ async function interpretar_con_ia({ tipo, blob = null, mime_type = "audio/webm",
     let raw_resp = null;
     if (tipo === "texto") {
       if (ia_en_linea) {
-        raw_resp = await ai_client.interpretar_texto({ texto, proveedor });
+        raw_resp = await ai_client.interpretar_texto({ texto, proveedor, requerir_wake_word: req_wake });
       } else if (cmd_controller.modo_local) {
-        raw_resp = interpretar_texto_local(texto, cmd_controller.catalogo);
+        raw_resp = interpretar_texto_local(texto, cmd_controller.catalogo, { requerir_wake_word: req_wake });
         ui.registrar_consola("INFO", "Modo Local sin servidor IA: texto interpretado con simulador local.");
       } else {
         throw new Error("Servicio auxiliar IA (/voice/interpret) sin conexión.");
@@ -122,10 +151,21 @@ async function interpretar_con_ia({ tipo, blob = null, mime_type = "audio/webm",
           "El servicio auxiliar IA (/voice/interpret) en EC2 no está disponible. Revisa la URL en Opciones o prueba por texto en Modo Local."
         );
       }
-      raw_resp = await ai_client.interpretar_audio({ blob, mime_type, duracion_s, proveedor });
+      raw_resp = await ai_client.interpretar_audio({
+        blob,
+        mime_type,
+        duracion_s,
+        proveedor,
+        requerir_wake_word: req_wake
+      });
     }
 
-    const validada = validar_propuesta_ia(raw_resp, cmd_controller.catalogo, config.control_seguro);
+    const validada = validar_propuesta_ia(
+      raw_resp,
+      cmd_controller.catalogo,
+      config.control_seguro,
+      { requerir_wake_word: req_wake }
+    );
     cmd_controller.recibir_propuesta(validada);
     if (!validada.valido) {
       ui.mostrar_alerta_seguridad(validada.motivo, "warning");
@@ -208,6 +248,19 @@ async function cargar_datos_iniciales() {
   }
 }
 
+document.getElementById("btn-voice-listen")?.addEventListener("click", async () => {
+  ui.mostrar_alerta_seguridad("");
+  if (audio_manager.escucha_activa) {
+    audio_manager.detener_escucha_continua("Micrófono desactivado manualmente");
+    return;
+  }
+  try {
+    await audio_manager.iniciar_escucha_continua();
+  } catch (err) {
+    ui.mostrar_alerta_seguridad(err.message, "warning");
+  }
+});
+
 document.getElementById("btn-voice-record")?.addEventListener("click", async () => {
   ui.mostrar_alerta_seguridad("");
   cmd_controller.marcar_grabando();
@@ -277,7 +330,9 @@ document.querySelectorAll("[data-voice-sim]").forEach((btn) => {
     const input = document.getElementById("input-voice-text");
     if (input) input.value = phrase;
     const proveedor = document.getElementById("select-provider")?.value || "gemini";
-    const resp = interpretar_texto_local(phrase, cmd_controller.catalogo);
+    const resp = interpretar_texto_local(phrase, cmd_controller.catalogo, {
+      requerir_wake_word: requerir_wake_word()
+    });
     resp.proveedor = `sim-${proveedor}`;
     cmd_controller.recibir_propuesta(resp);
   });
@@ -304,6 +359,9 @@ window.addEventListener("keydown", (e) => {
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) return;
   audio_manager.cancelar_grabacion();
+  if (audio_manager.escucha_activa) {
+    audio_manager.detener_escucha_continua("Micrófono cerrado al ocultar pantalla");
+  }
   if (cmd_controller.armado && !cmd_controller.modo_local) {
     cmd_controller.desarmar_por_fallo("Pantalla oculta (visibilitychange)", true);
   } else {

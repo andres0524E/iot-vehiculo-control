@@ -130,6 +130,7 @@ async def interpretar_voz(
     proveedor: str = Form(default="gemini"),
     duracion_s: Optional[float] = Form(default=None),
     texto_prueba: Optional[str] = Form(default=None),
+    requerir_wake_word: bool = Form(default=True),
     audio: Optional[UploadFile] = File(default=None),
 ) -> RespuestaInterpretacionVoz:
     """
@@ -171,7 +172,13 @@ async def interpretar_voz(
 
         try:
             raw_json = await asyncio.wait_for(
-                asyncio.to_thread(adapter.interpretar_audio, audio_bytes, mime_base, audio.filename or "comando.webm"),
+                asyncio.to_thread(
+                    adapter.interpretar_audio,
+                    audio_bytes,
+                    mime_base,
+                    audio.filename or "comando.webm",
+                    requerir_wake_word,
+                ),
                 timeout=PROVIDER_TIMEOUT_S,
             )
         except ProveedorConfigError as exc:
@@ -186,7 +193,13 @@ async def interpretar_voz(
             raise HTTPException(status_code=502, detail=f"Error del proveedor IA ({adapter.nombre}): {exc}") from exc
 
         latencia_ms = int((time.perf_counter() - inicio_ms) * 1000)
-        return validar_y_normalizar_propuesta(raw_json, adapter.nombre, adapter.modelo, latencia_ms)
+        return validar_y_normalizar_propuesta(
+            raw_json,
+            adapter.nombre,
+            adapter.modelo,
+            latencia_ms,
+            requerir_wake_word=requerir_wake_word,
+        )
 
     texto_limpio = str(texto_prueba or "").strip()
     if texto_limpio:
@@ -194,7 +207,7 @@ async def interpretar_voz(
             raise HTTPException(status_code=400, detail="El texto de prueba excede 300 caracteres.")
         try:
             raw_json = await asyncio.wait_for(
-                asyncio.to_thread(adapter.interpretar_texto, texto_limpio),
+                asyncio.to_thread(adapter.interpretar_texto, texto_limpio, requerir_wake_word),
                 timeout=PROVIDER_TIMEOUT_S,
             )
         except ProveedorConfigError as exc:
@@ -209,6 +222,13 @@ async def interpretar_voz(
             raise HTTPException(status_code=502, detail=f"Error del proveedor IA ({adapter.nombre}): {exc}") from exc
 
         latencia_ms = int((time.perf_counter() - inicio_ms) * 1000)
-        return validar_y_normalizar_propuesta(raw_json, adapter.nombre, adapter.modelo, latencia_ms, texto_limpio)
+        return validar_y_normalizar_propuesta(
+            raw_json,
+            adapter.nombre,
+            adapter.modelo,
+            latencia_ms,
+            texto_limpio,
+            requerir_wake_word=requerir_wake_word,
+        )
 
     raise HTTPException(status_code=400, detail="Envía un archivo 'audio' o el campo 'texto_prueba'.")

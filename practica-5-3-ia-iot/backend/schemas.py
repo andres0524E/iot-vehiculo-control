@@ -156,6 +156,17 @@ def normalizar_texto_es(texto: str) -> str:
     return re.sub(r"\s+", " ", sin_acentos.lower()).strip()
 
 
+def extraer_orden_wake_word(texto_norm: str) -> tuple[bool, str]:
+    """Detecta la palabra de activación 'Gemi' (y variantes fonéticas) al inicio y retorna (detectada, accion)."""
+    patron = re.compile(
+        r"^(?:(?:oye|hey|hola|ok|okay|por favor)\s+)*(?:gemi|yemi|jemi|hemi|yeimi|gemis|gemini)\b[\s,:;.-]*(.*)$"
+    )
+    match = patron.match(texto_norm)
+    if not match:
+        return False, texto_norm
+    return True, match.group(1).strip()
+
+
 def normalizar_codigo_catalogo(codigo_raw: Any) -> Optional[str]:
     """Convierte el código o alias devuelto por la IA a la clave real '1'..'15' o None."""
     if codigo_raw is None or isinstance(codigo_raw, bool):
@@ -196,10 +207,12 @@ def validar_y_normalizar_propuesta(
     modelo: str,
     latencia_ms: int,
     texto_respaldo: Optional[str] = None,
+    requerir_wake_word: bool = False,
 ) -> RespuestaInterpretacionVoz:
     """
     Valida estrictamente la salida JSON del proveedor IA antes de entregarla al cliente.
     Rechaza negaciones, múltiples instrucciones, código/SQL y códigos fuera de catálogo.
+    Si requerir_wake_word es True, exige iniciar con la palabra mágica 'Gemi'.
     """
     if not isinstance(raw_dict, dict):
         return _respuesta_rechazada("", "La respuesta de IA no es un objeto JSON válido.", proveedor, modelo, latencia_ms)
@@ -224,7 +237,30 @@ def validar_y_normalizar_propuesta(
         )
 
     norm_txt = normalizar_texto_es(transcripcion)
-    if any(p in norm_txt for p in PATRONES_INYECCION):
+    if not norm_txt:
+        return _respuesta_rechazada("", "No se detectó voz o instrucción clara.", proveedor, modelo, latencia_ms)
+
+    tiene_wake, accion_txt = extraer_orden_wake_word(norm_txt)
+    if requerir_wake_word and not tiene_wake:
+        return _respuesta_rechazada(
+            transcripcion,
+            "Se requiere iniciar con la palabra de activación 'Gemi' (ejemplo: 'Gemi, avanza').",
+            proveedor,
+            modelo,
+            latencia_ms,
+        )
+
+    if tiene_wake and not accion_txt:
+        return _respuesta_rechazada(
+            transcripcion,
+            "Escuché 'Gemi', pero faltó indicar la acción (ejemplo: 'Gemi, retrocede').",
+            proveedor,
+            modelo,
+            latencia_ms,
+        )
+
+    txt_evaluar = accion_txt if tiene_wake else norm_txt
+    if any(p in txt_evaluar for p in PATRONES_INYECCION):
         return _respuesta_rechazada(
             transcripcion,
             "Texto rechazado por contener patrones ajenos a comandos de control.",
@@ -233,10 +269,7 @@ def validar_y_normalizar_propuesta(
             latencia_ms,
         )
 
-    if not norm_txt:
-        return _respuesta_rechazada("", "No se detectó voz o instrucción clara.", proveedor, modelo, latencia_ms)
-
-    if any(neg in norm_txt for neg in PATRONES_NEGACION):
+    if any(neg in txt_evaluar for neg in PATRONES_NEGACION):
         return _respuesta_rechazada(
             transcripcion,
             "Orden negada detectada: por seguridad no se propone movimiento.",
@@ -245,7 +278,7 @@ def validar_y_normalizar_propuesta(
             latencia_ms,
         )
 
-    padded_txt = f" {norm_txt} "
+    padded_txt = f" {txt_evaluar} "
     if any(sep in padded_txt for sep in PATRONES_MULTIORDEN):
         return _respuesta_rechazada(
             transcripcion,

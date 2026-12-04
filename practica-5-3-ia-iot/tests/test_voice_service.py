@@ -88,6 +88,41 @@ class TestVoiceSchemas(unittest.TestCase):
         self.assertTrue(r_clamp.valido)
         self.assertEqual(r_clamp.duracion_ms, 1000)
 
+    def test_wake_word_gemi_y_direccion_contraria(self) -> None:
+        r_sin_wake = validar_y_normalizar_propuesta(
+            {"valido": True, "transcripcion": "avanza adelante", "codigo": "1", "duracion_ms": 750},
+            proveedor="gemini",
+            modelo="gemini-2.5-flash",
+            latencia_ms=40,
+            requerir_wake_word=True,
+        )
+        self.assertFalse(r_sin_wake.valido)
+
+        r_opuesto = validar_y_normalizar_propuesta(
+            {
+                "valido": True,
+                "transcripcion": "Gemi, ve a la dirección contraria de adelante",
+                "codigo": "2",
+                "duracion_ms": 750,
+            },
+            proveedor="gemini",
+            modelo="gemini-2.5-flash",
+            latencia_ms=40,
+            requerir_wake_word=True,
+        )
+        self.assertTrue(r_opuesto.valido)
+        self.assertEqual(r_opuesto.codigo, "2")
+        self.assertEqual(r_opuesto.nombre_comando, "RETROCEDER")
+
+        r_gemi_neg = validar_y_normalizar_propuesta(
+            {"valido": True, "transcripcion": "Gemi, no avances", "codigo": "1", "duracion_ms": 750},
+            proveedor="gemini",
+            modelo="gemini-2.5-flash",
+            latencia_ms=40,
+            requerir_wake_word=True,
+        )
+        self.assertFalse(r_gemi_neg.valido)
+
 
 if __name__ == "__main__":
     unittest.main()
