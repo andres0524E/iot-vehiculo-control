@@ -14,6 +14,9 @@ export class MonitoringSync {
 
     this.estado_actual = null;
     this.historial = [];
+    this.historial_rds = [];
+    this.historial_opt_remoto = [];
+    this.historial_local = [];
     this.carga_estado = "cargando";
     this.carga_historial = "cargando";
     this.error_estado = "";
@@ -61,6 +64,9 @@ export class MonitoringSync {
     this.demo_activa = null;
     this.estado_actual = null;
     this.historial = [];
+    this.historial_rds = [];
+    this.historial_opt_remoto = [];
+    this.historial_local = [];
     this.carga_estado = "cargando";
     this.carga_historial = "cargando";
     this.error_estado = "";
@@ -69,6 +75,105 @@ export class MonitoringSync {
     this.seq_estado += 1;
     this.seq_historial += 1;
     this._notificar();
+  }
+
+  registrar_movimiento_modulo({ comando, codigo = null, id_historial = null, origen = "", modo = "REMOTO", fecha_hora = null } = {}) {
+    if (!comando) return;
+    const fecha_info = formatear_fecha_hora(fecha_hora || new Date().toISOString());
+    const es_local = String(modo || "").toUpperCase() === "LOCAL";
+
+    const registro = {
+      id_historial: id_historial !== null && id_historial !== undefined ? Number(id_historial) : null,
+      comando: String(comando),
+      codigo: codigo ?? null,
+      origen: String(origen || (es_local ? "LOCAL" : "REMOTO")),
+      es_local,
+      fecha_info
+    };
+
+    if (es_local) {
+      this.historial_local.unshift(registro);
+      if (this.historial_local.length > 25) {
+        this.historial_local.length = 25;
+      }
+      this.estado_actual = {
+        comando: registro.comando,
+        codigo: registro.codigo,
+        id_comando: null,
+        vehiculo: this.nombre_vehiculo,
+        origen: registro.origen,
+        conectado: null,
+        fecha_info,
+        fuente: "local",
+        es_demo: false,
+        demo_en_curso: false,
+        es_ultimo_conocido: false,
+        nota: "Ejecutado en Modo Local (sin transmisión a AWS)"
+      };
+    } else {
+      this.historial_opt_remoto.unshift(registro);
+      if (this.historial_opt_remoto.length > 25) {
+        this.historial_opt_remoto.length = 25;
+      }
+      this.estado_actual = {
+        comando: registro.comando,
+        codigo: registro.codigo,
+        id_comando: null,
+        id_historial: registro.id_historial,
+        vehiculo: this.nombre_vehiculo,
+        origen: registro.origen,
+        conectado: null,
+        fecha_info,
+        fuente: "rest_modulo",
+        es_demo: false,
+        demo_en_curso: false,
+        es_ultimo_conocido: false,
+        nota: "Confirmado en AWS · sincronizando RDS"
+      };
+      this._programar_reconciliacion();
+    }
+
+    this.carga_estado = "listo";
+    this.error_estado = "";
+    this.historial = this._combinar_historial();
+    this.carga_historial = this.historial.length > 0 ? "listo" : "vacio";
+    this._notificar();
+  }
+
+  _combinar_historial() {
+    const mapa = new Map();
+    const agregar = (item) => {
+      if (!item || !item.comando) return;
+      const ms = Number(item.fecha_info?.ms || 0);
+      const bucket_sec = Math.floor(ms / 1000);
+      const clave =
+        item.id_historial !== null && item.id_historial !== undefined
+          ? `id:${item.id_historial}`
+          : `${item.es_local ? "loc" : "rem"}:${item.codigo ?? ""}:${item.comando}:${bucket_sec}:${item.origen || ""}`;
+      if (!mapa.has(clave)) {
+        mapa.set(clave, item);
+      }
+    };
+
+    this.historial_rds.forEach(agregar);
+    this.historial_opt_remoto.forEach((opt) => {
+      const ya_en_rds = this.historial_rds.some(
+        (rds) =>
+          (opt.id_historial !== null && rds.id_historial === opt.id_historial) ||
+          (String(rds.codigo ?? "") === String(opt.codigo ?? "") &&
+            Math.abs((rds.fecha_info?.ms || 0) - (opt.fecha_info?.ms || 0)) < 5000)
+      );
+      if (!ya_en_rds) agregar(opt);
+    });
+    this.historial_local.forEach(agregar);
+
+    return Array.from(mapa.values())
+      .sort((a, b) => {
+        const diff_ms = (b.fecha_info?.ms || 0) - (a.fecha_info?.ms || 0);
+        if (diff_ms !== 0) return diff_ms;
+        return (b.id_historial || 0) - (a.id_historial || 0);
+      })
+      .slice(0, config.max_historial_rows || 25);
   }
 
   registrar_demo_local(estado, nombre_demo) {
@@ -519,7 +624,19 @@ export class MonitoringSync {
       return (b.id_historial || 0) - (a.id_historial || 0);
     });
 
-    this.historial = ordenados.slice(0, config.max_historial_rows || 10);
+    this.historial_rds = ordenados;
+    const ahora = Date.now();
+    this.historial_opt_remoto = this.historial_opt_remoto.filter((opt) => {
+      const edad_ok = ahora - (opt.fecha_info?.ms || 0) < 12000;
+      const ya_en_rds = ordenados.some(
+        (rds) =>
+          (opt.id_historial !== null && rds.id_historial === opt.id_historial) ||
+          (String(rds.codigo ?? "") === String(opt.codigo ?? "") &&
+            Math.abs((rds.fecha_info?.ms || 0) - (opt.fecha_info?.ms || 0)) < 5000)
+      );
+      return edad_ok && !ya_en_rds;
+    });
+    this.historial = this._combinar_historial();
     this.carga_historial = this.historial.length > 0 ? "listo" : "vacio";
     this.error_historial = "";
   }

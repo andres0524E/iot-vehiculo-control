@@ -1,5 +1,17 @@
 import { formatear_nombre_comando, obtener_info_zona_horaria } from "./format-utils.js";
 
+function formatear_origen_movimiento(origen, es_local = false) {
+  const txt = String(origen || "").toUpperCase();
+  if (txt.includes("VOZ-IA-LOCAL")) return "Voz IA (Local)";
+  if (txt.includes("VOZ-IA")) return "Voz IA (AWS)";
+  if (txt.includes("SENSOR") && (txt.includes("LOCAL") || es_local)) return "Sensor (Local)";
+  if (txt.includes("SENSOR")) return "Sensor (AWS)";
+  if (txt.includes("CV") && (txt.includes("LOCAL") || es_local)) return "Gestos (Local)";
+  if (txt.includes("CV")) return "Gestos (AWS)";
+  if (txt.includes("CONTROL")) return "Control manual";
+  return origen ? String(origen) : (es_local ? "Simulación local" : "AWS / RDS");
+}
+
 export class MonitoringView {
   constructor() {
     this.el_badge = document.getElementById("mon-last-source-badge");
@@ -92,6 +104,8 @@ export class MonitoringView {
 
     if (estado_actual.es_ultimo_conocido) {
       this._aplicar_badge("badge bg-warning text-dark", "Último conocido");
+    } else if (estado_actual.fuente === "local") {
+      this._aplicar_badge("badge bg-warning text-dark", "Modo Local");
     } else if (estado_actual.demo_en_curso) {
       this._aplicar_badge("badge bg-success", "DEMO en ejecución");
     } else if (estado_actual.es_demo) {
@@ -100,6 +114,8 @@ export class MonitoringView {
       this._aplicar_badge("badge bg-success", "WSS en vivo");
     } else if (estado_actual.fuente === "wss_inicial") {
       this._aplicar_badge("badge bg-primary", "WSS inicial");
+    } else if (estado_actual.fuente === "rest_modulo") {
+      this._aplicar_badge("badge bg-success", "Enviado AWS");
     } else {
       this._aplicar_badge("badge bg-primary", "Persistido RDS");
     }
@@ -120,7 +136,7 @@ export class MonitoringView {
     this.el_date.textContent = fi?.valido ? fi.fecha : "—";
     this.el_time.textContent = fi?.valido ? fi.hora : "Sin fecha/hora";
 
-    let origen_texto = estado_actual.origen || "Reportado";
+    let origen_texto = formatear_origen_movimiento(estado_actual.origen, estado_actual.fuente === "local");
     if (estado_actual.conectado !== null && estado_actual.conectado !== undefined && !estado_actual.es_demo) {
       const flag_txt = Number(estado_actual.conectado) === 1 ? "Estado BD: activo" : "Estado BD: inactivo";
       origen_texto = `${origen_texto} · ${flag_txt}`;
@@ -141,7 +157,7 @@ export class MonitoringView {
     const total = Array.isArray(historial) ? historial.length : 0;
 
     if (this.el_hist_count) {
-      this.el_hist_count.textContent = `${total} / 10`;
+      this.el_hist_count.textContent = `${total} registros`;
     }
 
     if (this.el_hist_banner) {
@@ -195,12 +211,13 @@ export class MonitoringView {
       span_nom.textContent = formatear_nombre_comando(mov.comando);
       td_mov.appendChild(span_nom);
 
-      if (idx === 0 || mov.id_historial !== null) {
+      if (idx === 0 || mov.id_historial !== null || mov.origen) {
         const meta = document.createElement("small");
         meta.className = "mon-mov-meta";
         const partes = [];
         if (idx === 0) partes.push("Más reciente");
-        if (mov.id_historial !== null) partes.push(`ID #${mov.id_historial}`);
+        if (mov.origen || mov.es_local) partes.push(formatear_origen_movimiento(mov.origen, mov.es_local));
+        if (mov.id_historial !== null && mov.id_historial !== undefined) partes.push(`ID #${mov.id_historial}`);
         meta.textContent = partes.join(" · ");
         td_mov.appendChild(meta);
       }

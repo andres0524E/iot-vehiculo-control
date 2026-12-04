@@ -131,6 +131,7 @@ async def interpretar_voz(
     duracion_s: Optional[float] = Form(default=None),
     texto_prueba: Optional[str] = Form(default=None),
     requerir_wake_word: bool = Form(default=True),
+    palabra_clave: str = Form(default="gemi"),
     audio: Optional[UploadFile] = File(default=None),
 ) -> RespuestaInterpretacionVoz:
     """
@@ -178,6 +179,7 @@ async def interpretar_voz(
                     mime_base,
                     audio.filename or "comando.webm",
                     requerir_wake_word,
+                    palabra_clave,
                 ),
                 timeout=PROVIDER_TIMEOUT_S,
             )
@@ -199,6 +201,7 @@ async def interpretar_voz(
             adapter.modelo,
             latencia_ms,
             requerir_wake_word=requerir_wake_word,
+            palabra_clave=palabra_clave,
         )
 
     texto_limpio = str(texto_prueba or "").strip()
@@ -207,7 +210,7 @@ async def interpretar_voz(
             raise HTTPException(status_code=400, detail="El texto de prueba excede 300 caracteres.")
         try:
             raw_json = await asyncio.wait_for(
-                asyncio.to_thread(adapter.interpretar_texto, texto_limpio, requerir_wake_word),
+                asyncio.to_thread(adapter.interpretar_texto, texto_limpio, requerir_wake_word, palabra_clave),
                 timeout=PROVIDER_TIMEOUT_S,
             )
         except ProveedorConfigError as exc:
@@ -229,6 +232,7 @@ async def interpretar_voz(
             latencia_ms,
             texto_limpio,
             requerir_wake_word=requerir_wake_word,
+            palabra_clave=palabra_clave,
         )
 
     raise HTTPException(status_code=400, detail="Envía un archivo 'audio' o el campo 'texto_prueba'.")

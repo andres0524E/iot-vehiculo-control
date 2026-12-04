@@ -221,6 +221,14 @@ export class CommandController {
 
       const nom_confirmado = formatear_nombre_comando(resp.comando || cmd.nombre);
       this.ui.indicador_rds_confirmado?.();
+      this.ui.on_comando_registrado?.({
+        comando: resp.comando || cmd.nombre,
+        codigo: resp.codigo ?? cmd.codigo,
+        id_historial: resp.id_historial ?? null,
+        modo: "REMOTO",
+        origen: "WEB-CONTROL",
+        fecha_hora: resp.fecha_hora || new Date().toISOString()
+      });
       this.ui.marcar_estado_boton_comando(cmd.id_comando, "accepted");
       this.ui.mostrar_estado_accion("aceptado", `Orden enviada: ${nom_confirmado}`);
       // evita doble toggle si wss en linea confirmara el evento en vivo

@@ -222,6 +222,59 @@ test("8. Peticiones complejas de dirección contraria e indirectas con 'Gemi'", 
   assert.equal(r_luz.codigo, "11");
 });
 
+test("9. Variantes fonéticas multi-voz para 'Gemi' (Jimmy, Jenny, Géminis, Yemi, Demi)", () => {
+  const r_jimmy = interpretar_texto_local("Jimmy, avanza", config.catalogo_respaldo, {
+    requerir_wake_word: true,
+    palabra_clave: "gemi"
+  });
+  assert.equal(r_jimmy.valido, true);
+  assert.equal(r_jimmy.codigo, "1");
+
+  const r_jenny = interpretar_texto_local("Jenny sube el brazo", config.catalogo_respaldo, {
+    requerir_wake_word: true,
+    palabra_clave: "gemi"
+  });
+  assert.equal(r_jenny.valido, true);
+  assert.equal(r_jenny.codigo, "6");
+
+  const r_geminis = interpretar_texto_local(
+    "Oye Géminis, ve a la dirección contraria de adelante",
+    config.catalogo_respaldo,
+    { requerir_wake_word: true, palabra_clave: "gemi" }
+  );
+  assert.equal(r_geminis.valido, true);
+  assert.equal(r_geminis.codigo, "2");
+});
+
+test("10. Palabras clave seleccionables alternativas (Robot, Grúa, Alfa)", () => {
+  const r_robot = interpretar_texto_local("Robot, avanza", config.catalogo_respaldo, {
+    requerir_wake_word: true,
+    palabra_clave: "robot"
+  });
+  assert.equal(r_robot.valido, true);
+  assert.equal(r_robot.codigo, "1");
+
+  const r_grua = interpretar_texto_local("Grúa, retrocede", config.catalogo_respaldo, {
+    requerir_wake_word: true,
+    palabra_clave: "grua"
+  });
+  assert.equal(r_grua.valido, true);
+  assert.equal(r_grua.codigo, "2");
+
+  const r_alfa = interpretar_texto_local("Alfa, baja el brazo", config.catalogo_respaldo, {
+    requerir_wake_word: true,
+    palabra_clave: "alfa"
+  });
+  assert.equal(r_alfa.valido, true);
+  assert.equal(r_alfa.codigo, "5");
+
+  const r_mismatch = interpretar_texto_local("Gemi, avanza", config.catalogo_respaldo, {
+    requerir_wake_word: true,
+    palabra_clave: "robot"
+  });
+  assert.equal(r_mismatch.valido, false);
+});
+
 for (const t of pruebas) {
   try {
     await t.fn();

@@ -5,7 +5,7 @@ import { config } from "./config.js";
 import { ApiClient, crear_adaptador_comandos_rest } from "./api-client.js";
 import { WsClient } from "./ws-client.js";
 import { AudioManager } from "./audio-manager.js";
-import { AiClient, validar_propuesta_ia, interpretar_texto_local } from "./ai-client.js";
+import { AiClient, ETIQUETAS_WAKE_WORD, validar_propuesta_ia, interpretar_texto_local } from "./ai-client.js";
 import { VoiceCommandController } from "./command-controller.js";
 import { VoiceUiManager } from "./ui.js";
 
@@ -87,23 +87,31 @@ const audio_manager = new AudioManager({
   on_estado_escucha: (activa, detalle) => {
     ui.actualizar_estado_escucha(activa, detalle);
   },
-  on_transcripcion_continua: async ({ texto, es_final, tiene_wake, accion }) => {
+  on_estado_despierto: (despierto, clave) => {
+    const etiq = ETIQUETAS_WAKE_WORD[clave] || "Gemi";
+    ui.actualizar_estado_despierto(despierto, etiq);
+  },
+  on_transcripcion_continua: async ({ texto, es_final, tiene_wake, accion, solo_activacion }) => {
+    const etiq = ETIQUETAS_WAKE_WORD[palabra_clave_actual()] || "Gemi";
     if (!es_final) {
       ui.actualizar_transcripcion_viva(
-        tiene_wake ? `Activación "Gemi": "${texto}"...` : `Escuchado local (0 tokens): "${texto}"`
+        tiene_wake ? `Escuché "${etiq}": "${texto}"...` : `Escuchando: "${texto}"`
       );
+      return;
+    }
+    if (solo_activacion) {
       return;
     }
     const req_wake = requerir_wake_word();
     if (req_wake && !tiene_wake) {
-      ui.actualizar_transcripcion_viva(`Ignorado (sin "Gemi"): "${texto}"`);
+      ui.actualizar_transcripcion_viva(`Escuchado sin "${etiq}": "${texto}"`);
       return;
     }
     if (tiene_wake && !accion) {
-      ui.actualizar_transcripcion_viva('Escuché "Gemi", falta la acción (ej. "Gemi, retrocede").');
+      ui.actualizar_transcripcion_viva(`Escuché "${etiq}", falta la acción (ej. "${etiq}, avanza").`);
       return;
     }
-    ui.actualizar_transcripcion_viva(`Procesando orden: "${texto}"`);
+    ui.actualizar_transcripcion_viva(`Orden entendida: "${texto}"`);
     ui.registrar_consola("VOZ", `Frase detectada por escucha continua: "${texto}"`);
     await interpretar_con_ia({ tipo: "texto", texto });
   },
@@ -128,9 +136,16 @@ function requerir_wake_word() {
   return sw ? Boolean(sw.checked) : true;
 }
 
+function palabra_clave_actual() {
+  const sel = document.getElementById("select-wakeword");
+  const val = String(sel?.value || "gemi").toLowerCase().trim();
+  return ETIQUETAS_WAKE_WORD[val] ? val : "gemi";
+}
+
 async function interpretar_con_ia({ tipo, blob = null, mime_type = "audio/webm", duracion_s = 1.0, texto = "" }) {
   const proveedor = document.getElementById("select-provider")?.value || "gemini";
   const req_wake = requerir_wake_word();
+  const palabra_clave = palabra_clave_actual();
   cmd_controller.marcar_interpretando(proveedor);
   ui.mostrar_alerta_seguridad("");
 
@@ -138,9 +153,12 @@ async function interpretar_con_ia({ tipo, blob = null, mime_type = "audio/webm",
     let raw_resp = null;
     if (tipo === "texto") {
       if (ia_en_linea) {
-        raw_resp = await ai_client.interpretar_texto({ texto, proveedor, requerir_wake_word: req_wake });
+        raw_resp = await ai_client.interpretar_texto({ texto, proveedor, requerir_wake_word: req_wake, palabra_clave });
       } else if (cmd_controller.modo_local) {
-        raw_resp = interpretar_texto_local(texto, cmd_controller.catalogo, { requerir_wake_word: req_wake });
+        raw_resp = interpretar_texto_local(texto, cmd_controller.catalogo, {
+          requerir_wake_word: req_wake,
+          palabra_clave
+        });
         ui.registrar_consola("INFO", "Modo Local sin servidor IA: texto interpretado con simulador local.");
       } else {
         throw new Error("Servicio auxiliar IA (/voice/interpret) sin conexión.");
@@ -156,7 +174,8 @@ async function interpretar_con_ia({ tipo, blob = null, mime_type = "audio/webm",
         mime_type,
         duracion_s,
         proveedor,
-        requerir_wake_word: req_wake
+        requerir_wake_word: req_wake,
+        palabra_clave
       });
     }
 
@@ -164,7 +183,7 @@ async function interpretar_con_ia({ tipo, blob = null, mime_type = "audio/webm",
       raw_resp,
       cmd_controller.catalogo,
       config.control_seguro,
-      { requerir_wake_word: req_wake }
+      { requerir_wake_word: req_wake, palabra_clave }
     );
     cmd_controller.recibir_propuesta(validada);
     if (!validada.valido) {
@@ -261,6 +280,16 @@ document.getElementById("btn-voice-listen")?.addEventListener("click", async () 
   }
 });
 
+document.getElementById("select-wakeword")?.addEventListener("change", () => {
+  const clave = palabra_clave_actual();
+  const etiq = ETIQUETAS_WAKE_WORD[clave] || "Gemi";
+  audio_manager.establecer_palabra_clave(clave);
+  ui.actualizar_ejemplos_palabra(etiq);
+  if (!audio_manager.escucha_activa) {
+    ui.actualizar_transcripcion_viva(`Presiona Activar micrófono y di por ejemplo: "${etiq}, avanza".`);
+  }
+});
+
 document.getElementById("btn-voice-record")?.addEventListener("click", async () => {
   ui.mostrar_alerta_seguridad("");
   cmd_controller.marcar_grabando();
@@ -331,7 +360,8 @@ document.querySelectorAll("[data-voice-sim]").forEach((btn) => {
     if (input) input.value = phrase;
     const proveedor = document.getElementById("select-provider")?.value || "gemini";
     const resp = interpretar_texto_local(phrase, cmd_controller.catalogo, {
-      requerir_wake_word: requerir_wake_word()
+      requerir_wake_word: requerir_wake_word(),
+      palabra_clave: palabra_clave_actual()
     });
     resp.proveedor = `sim-${proveedor}`;
     cmd_controller.recibir_propuesta(resp);

@@ -36,16 +36,28 @@ const monitoring_view = new MonitoringView();
 const gestos_view = new GestosViewController(api, ui, {
   on_rds_confirmado: (ok, es_error_db = false) => {
     actualizar_rds_autentico(ok, es_error_db);
+  },
+  on_movimiento_registrado: (mov) => {
+    monitoring_sync.registrar_movimiento_modulo(mov);
   }
 });
 const sensor_view = new SensorViewController(api, ui, {
   on_rds_confirmado: (ok, es_error_db = false) => {
     actualizar_rds_autentico(ok, es_error_db);
+  },
+  on_movimiento_registrado: (mov) => {
+    monitoring_sync.registrar_movimiento_modulo(mov);
   }
 });
 const voice_view = new VoiceViewController(api, ui, {
   on_rds_confirmado: (ok, es_error_db = false) => {
     actualizar_rds_autentico(ok, es_error_db);
+  },
+  on_movimiento_registrado: (mov) => {
+    monitoring_sync.registrar_movimiento_modulo(mov);
+  },
+  on_abrir_monitoreo: () => {
+    navigation.cambiar_vista("monitoreo");
   }
 });
 
@@ -104,6 +116,10 @@ function actualizar_rds_autentico(disponible, es_error_db = false) {
 
 ui.indicador_rds_confirmado = () => {
   actualizar_rds_autentico(true, false);
+};
+
+ui.on_comando_registrado = (mov) => {
+  monitoring_sync.registrar_movimiento_modulo(mov);
 };
 
 const monitoring_sync = new MonitoringSync(

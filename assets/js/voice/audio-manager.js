@@ -2,7 +2,7 @@
  * Gestor de Captura de Audio del Micrófono para la pestaña Voz IA de CONTROL.
  */
 import { voice_config as config } from "./voice-config.js";
-import { extraer_orden_wake_word } from "./ai-client.js";
+import { ETIQUETAS_WAKE_WORD, extraer_orden_wake_word } from "./ai-client.js";
 
 const CANDIDATOS_MIME = [
   "audio/webm;codecs=opus",
@@ -17,6 +17,7 @@ export class AudioManager {
   constructor(callbacks = {}) {
     this.on_estado_audio = callbacks.on_estado_audio || null;
     this.on_estado_escucha = callbacks.on_estado_escucha || null;
+    this.on_estado_despierto = callbacks.on_estado_despierto || null;
     this.on_transcripcion_continua = callbacks.on_transcripcion_continua || null;
     this.on_nivel_onda = callbacks.on_nivel_onda || null;
     this.on_grabacion_completa = callbacks.on_grabacion_completa || null;
@@ -25,11 +26,14 @@ export class AudioManager {
 
     this.max_duracion_ms = (Number(config.audio.max_duracion_s) || 8) * 1000;
     this.max_bytes = Number(config.audio.max_bytes) || 2 * 1024 * 1024;
+    this.palabra_clave = "gemi";
 
     this.stream = null;
     this.media_recorder = null;
     this.speech_rec = null;
     this.timer_reinicio_rec = null;
+    this.timer_ventana_despierta = null;
+    this.ventana_despierta_hasta = 0;
     this.audio_context = null;
     this.analyser = null;
     this.raf_id = null;
@@ -44,6 +48,36 @@ export class AudioManager {
     this._ultimo_wake_ts = 0;
     this._ultima_frase_final = "";
     this.mime_seleccionado = "audio/webm";
+  }
+
+  establecer_palabra_clave(clave = "gemi") {
+    const limpio = String(clave || "gemi").toLowerCase().trim();
+    this.palabra_clave = ETIQUETAS_WAKE_WORD[limpio] ? limpio : "gemi";
+    if (this.escucha_activa) {
+      const etiq = ETIQUETAS_WAKE_WORD[this.palabra_clave];
+      this.on_estado_escucha?.(true, `Escuchando "${etiq}"...`);
+      this.on_estado_audio?.("online", `Escuchando ("${etiq}")`);
+    }
+  }
+
+  _cerrar_ventana_despierta(notificar = true) {
+    this.ventana_despierta_hasta = 0;
+    if (this.timer_ventana_despierta) {
+      clearTimeout(this.timer_ventana_despierta);
+      this.timer_ventana_despierta = null;
+    }
+    if (notificar) {
+      this.on_estado_despierto?.(false, this.palabra_clave);
+    }
+  }
+
+  _abrir_ventana_despierta() {
+    this._cerrar_ventana_despierta(false);
+    this.ventana_despierta_hasta = Date.now() + 6000;
+    this.on_estado_despierto?.(true, this.palabra_clave);
+    this.timer_ventana_despierta = setTimeout(() => {
+      this._cerrar_ventana_despierta(true);
+    }, 6000);
   }
 
   soporta_escucha_continua() {
@@ -122,7 +156,7 @@ export class AudioManager {
     rec.lang = "es-MX";
     rec.continuous = true;
     rec.interimResults = true;
-    rec.maxAlternatives = 1;
+    rec.maxAlternatives = 5;
 
     this.escucha_activa = true;
     this.speech_rec = rec;
@@ -132,9 +166,20 @@ export class AudioManager {
       if (!this.escucha_activa) return;
       for (let i = event.resultIndex; i < event.results.length; i += 1) {
         const res = event.results[i];
-        const texto = String(res?.[0]?.transcript || "").trim();
+        let texto = String(res?.[0]?.transcript || "").trim();
         if (!texto) continue;
-        const wake = extraer_orden_wake_word(texto);
+
+        let wake = extraer_orden_wake_word(texto, this.palabra_clave);
+        for (let alt = 1; alt < res.length && !wake.detectada; alt += 1) {
+          const candidato = String(res?.[alt]?.transcript || "").trim();
+          if (!candidato) continue;
+          const wake_alt = extraer_orden_wake_word(candidato, this.palabra_clave);
+          if (wake_alt.detectada) {
+            texto = candidato;
+            wake = wake_alt;
+          }
+        }
+
         if (res.isFinal) {
           const ahora = Date.now();
           if (texto.toLowerCase() === this._ultima_frase_final && ahora - this._ultimo_wake_ts < 1100) {
@@ -142,6 +187,35 @@ export class AudioManager {
           }
           this._ultima_frase_final = texto.toLowerCase();
           this._ultimo_wake_ts = ahora;
+
+          if (wake.detectada && !wake.accion) {
+            this._abrir_ventana_despierta();
+            this.on_transcripcion_continua?.({
+              texto,
+              es_final: true,
+              tiene_wake: true,
+              accion: "",
+              solo_activacion: true
+            });
+            continue;
+          }
+
+          if (!wake.detectada && Date.now() <= this.ventana_despierta_hasta) {
+            const etiqueta = ETIQUETAS_WAKE_WORD[this.palabra_clave] || "Gemi";
+            this._cerrar_ventana_despierta(true);
+            this.on_transcripcion_continua?.({
+              texto: `${etiqueta}, ${texto}`,
+              es_final: true,
+              tiene_wake: true,
+              accion: texto
+            });
+            continue;
+          }
+
+          if (wake.detectada) {
+            this._cerrar_ventana_despierta(true);
+          }
+
           this.on_transcripcion_continua?.({
             texto,
             es_final: true,
@@ -149,11 +223,12 @@ export class AudioManager {
             accion: wake.accion
           });
         } else {
+          const dentro_ventana = Date.now() <= this.ventana_despierta_hasta;
           this.on_transcripcion_continua?.({
             texto,
             es_final: false,
-            tiene_wake: wake.detectada,
-            accion: wake.accion
+            tiene_wake: wake.detectada || dentro_ventana,
+            accion: wake.detectada ? wake.accion : texto
           });
         }
       }
@@ -182,10 +257,11 @@ export class AudioManager {
     };
 
     try {
+      const etiqueta = ETIQUETAS_WAKE_WORD[this.palabra_clave] || "Gemi";
       rec.start();
-      this.on_estado_escucha?.(true, "Escuchando 'Gemi' (0 tokens)");
-      this.on_estado_audio?.("online", "Micrófono abierto (di 'Gemi, ...')");
-      this.on_log?.("VOZ", "Escucha continua local activada: di 'Gemi, <acción>'. Costo Gemini en espera: 0 tokens.");
+      this.on_estado_escucha?.(true, `Micrófono encendido — di "${etiqueta}, <acción>"`);
+      this.on_estado_audio?.("online", `Escuchando ("${etiqueta}")`);
+      this.on_log?.("VOZ", `Escucha continua activada con palabra clave "${etiqueta}".`);
     } catch (err) {
       this.detener_escucha_continua("No se pudo iniciar escucha");
       throw err;
@@ -378,6 +454,7 @@ export class AudioManager {
   liberar_recursos() {
     this.grabando = false;
     this.escucha_activa = false;
+    this._cerrar_ventana_despierta(true);
     if (this.timer_reinicio_rec) {
       clearTimeout(this.timer_reinicio_rec);
       this.timer_reinicio_rec = null;

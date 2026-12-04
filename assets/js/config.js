@@ -7,7 +7,7 @@ export const config = {
   health_poll_interval_ms: 15000,
   ws_reconnect_delay_ms: 2000,
   ws_reconnect_max_delay_ms: 15000,
-  max_historial_rows: 10,
+  max_historial_rows: 25,
   historial_resync_debounce_ms: 300,
   endpoints: {
     salud: "/",

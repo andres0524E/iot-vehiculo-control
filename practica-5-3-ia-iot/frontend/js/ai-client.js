@@ -100,6 +100,29 @@ const PATRONES_MULTIORDEN = [
   " y detente"
 ];
 
+export const WAKE_WORDS_MAP = {
+  gemi: [
+    "gemi", "gemy", "gemis", "gemini", "geminis", "gema",
+    "yemi", "yeimi", "yimi", "yeni", "yenni",
+    "jemi", "jimmy", "jimi", "jimmi", "jenny", "jeni", "jamie",
+    "hemi", "emi", "demi", "geni", "chemi", "remi", "kemi", "quemi", "semi"
+  ],
+  robot: ["robot", "robbot", "robor", "roboc"],
+  grua: ["grua", "gruas", "gruba"],
+  alfa: ["alfa", "alpha"]
+};
+
+export const ETIQUETAS_WAKE_WORD = {
+  gemi: "Gemi",
+  robot: "Robot",
+  grua: "Grúa",
+  alfa: "Alfa"
+};
+
+function escapar_regex(str) {
+  return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 export function normalizar_texto_es(texto) {
   return String(texto ?? "")
     .normalize("NFD")
@@ -109,15 +132,20 @@ export function normalizar_texto_es(texto) {
     .trim();
 }
 
-export function extraer_orden_wake_word(texto) {
+export function extraer_orden_wake_word(texto, palabra_clave = "gemi") {
   const texto_norm = normalizar_texto_es(texto);
-  const match = texto_norm.match(
-    /^(?:(?:oye|hey|hola|ok|okay|por favor)\s+)*(?:gemi|yemi|jemi|hemi|yeimi|gemis|gemini)\b[\s,:;.-]*(.*)$/
+  const clave_norm = normalizar_texto_es(palabra_clave) || "gemi";
+  const clave = WAKE_WORDS_MAP[clave_norm] ? clave_norm : "gemi";
+  const variantes = WAKE_WORDS_MAP[clave].map(escapar_regex).join("|");
+  const fuzzy = clave === "gemi" ? "|[gjyhc]e[mn]i[sx]?|ji[mn]{1,2}[iy]" : "";
+  const regex = new RegExp(
+    `^(?:(?:oye|hey|hola|ok|okay|a ver|eh|bueno|por favor)\\s+)*(?:${variantes}${fuzzy})\\b[\\s,:;.-]*(.*)$`
   );
+  const match = texto_norm.match(regex);
   if (!match) {
-    return { detectada: false, accion: texto_norm, texto_norm };
+    return { detectada: false, accion: texto_norm, texto_norm, palabra_clave: clave };
   }
-  return { detectada: true, accion: String(match[1] || "").trim(), texto_norm };
+  return { detectada: true, accion: String(match[1] || "").trim(), texto_norm, palabra_clave: clave };
 }
 
 export function resolver_codigo_catalogo(codigo_raw, catalogo = config.catalogo_respaldo) {
@@ -194,18 +222,20 @@ export function validar_propuesta_ia(
     return rechazo("", "No se reconoció una instrucción verbal clara.", extras);
   }
 
-  const wake = extraer_orden_wake_word(norm);
+  const clave_wake = normalizar_texto_es(opciones?.palabra_clave || "gemi") || "gemi";
+  const etiqueta_wake = ETIQUETAS_WAKE_WORD[clave_wake] || "Gemi";
+  const wake = extraer_orden_wake_word(norm, clave_wake);
   if (Boolean(opciones?.requerir_wake_word) && !wake.detectada) {
     return rechazo(
       transcripcion,
-      "Falta la palabra de activación 'Gemi' al inicio (ejemplo: 'Gemi, avanza').",
+      `Falta decir la palabra clave "${etiqueta_wake}" al inicio (ej. "${etiqueta_wake}, avanza").`,
       extras
     );
   }
   if (wake.detectada && !wake.accion) {
     return rechazo(
       transcripcion,
-      "Escuché 'Gemi', pero faltó indicar la acción (ejemplo: 'Gemi, retrocede').",
+      `Escuché "${etiqueta_wake}", falta indicar la acción (ej. "${etiqueta_wake}, retrocede").`,
       extras
     );
   }
@@ -282,7 +312,8 @@ function resolver_intencion_opuesta(cmd_norm) {
 
 export function interpretar_texto_local(texto, catalogo = config.catalogo_respaldo, opciones = {}) {
   const original = String(texto || "").trim();
-  const wake = extraer_orden_wake_word(original);
+  const clave_wake = opciones?.palabra_clave || "gemi";
+  const wake = extraer_orden_wake_word(original, clave_wake);
   const requerir_wake = Boolean(opciones?.requerir_wake_word);
 
   if (!wake.texto_norm || (requerir_wake && !wake.detectada) || (wake.detectada && !wake.accion)) {
@@ -429,21 +460,30 @@ export class AiClient {
     }
   }
 
-  async interpretar_audio({ blob, mime_type = "audio/webm", duracion_s = 1.0, proveedor = "gemini", requerir_wake_word = true }) {
+  async interpretar_audio({
+    blob,
+    mime_type = "audio/webm",
+    duracion_s = 1.0,
+    proveedor = "gemini",
+    requerir_wake_word = true,
+    palabra_clave = "gemi"
+  }) {
     const fd = new FormData();
     const ext = mime_type.includes("mp4") ? "m4a" : mime_type.includes("ogg") ? "ogg" : mime_type.includes("wav") ? "wav" : "webm";
     fd.append("audio", blob, `voz.${ext}`);
     fd.append("proveedor", String(proveedor || "gemini"));
     fd.append("duracion_s", String(duracion_s || 1.0));
     fd.append("requerir_wake_word", String(Boolean(requerir_wake_word)));
+    fd.append("palabra_clave", String(palabra_clave || "gemi"));
     return await this._post_interpret(fd);
   }
 
-  async interpretar_texto({ texto, proveedor = "gemini", requerir_wake_word = true }) {
+  async interpretar_texto({ texto, proveedor = "gemini", requerir_wake_word = true, palabra_clave = "gemi" }) {
     const fd = new FormData();
     fd.append("texto_prueba", String(texto || "").trim());
     fd.append("proveedor", String(proveedor || "gemini"));
     fd.append("requerir_wake_word", String(Boolean(requerir_wake_word)));
+    fd.append("palabra_clave", String(palabra_clave || "gemi"));
     return await this._post_interpret(fd);
   }
 

@@ -20,6 +20,7 @@ export class SensorViewController {
     this.api = api_client;
     this.main_ui = main_ui;
     this.on_rds_confirmado = callbacks.on_rds_confirmado || null;
+    this.on_movimiento_registrado = callbacks.on_movimiento_registrado || null;
 
     this.sns_ui = new SensorUiManager();
     this.calibracion_actual = null;
@@ -52,6 +53,16 @@ export class SensorViewController {
       },
       on_aceptacion_http: (info) => {
         this.sns_ui.mostrar_aceptacion_http(info);
+        if (info.modo === "REMOTO" || info.modo === "LOCAL") {
+          this.on_movimiento_registrado?.({
+            comando: info.comando,
+            codigo: info.codigo,
+            id_historial: info.id_historial ?? null,
+            modo: info.modo,
+            origen: info.modo === "REMOTO" ? config.origen_control : "WEB-SENSOR-LOCAL",
+            fecha_hora: info.fecha_hora || new Date().toISOString()
+          });
+        }
         if (info.modo === "REMOTO" && this.main_ui) {
           const nom_limpio = formatear_nombre_comando(info.comando);
           this.main_ui.mostrar_estado_accion?.("aceptado", `Sensor enviado: ${nom_limpio}`);

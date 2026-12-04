@@ -49,7 +49,12 @@ export class VoiceUiManager {
     this.safety_alert = document.getElementById("voz-safety-alert");
 
     this.btn_listen = document.getElementById("voz-btn-listen");
+    this.select_wakeword = document.getElementById("voz-select-wakeword");
     this.live_transcript = document.getElementById("voz-live-transcript");
+    this.quick_last_cmd = document.getElementById("voz-quick-last-cmd");
+    this.quick_last_meta = document.getElementById("voz-quick-last-meta");
+    this.quick_examples = document.getElementById("voz-quick-examples");
+    this.input_text = document.getElementById("voz-input-text");
     this.btn_record = document.getElementById("voz-btn-record");
     this.btn_finish = document.getElementById("voz-btn-finish");
     this.btn_cancel_rec = document.getElementById("voz-btn-cancel");
@@ -141,11 +146,22 @@ export class VoiceUiManager {
       icon.setAttribute("aria-hidden", "true");
       this.btn_listen.appendChild(icon);
       this.btn_listen.appendChild(
-        document.createTextNode(activa ? ' Desactivar micrófono ("Gemi" ON)' : ' Activar escucha "Gemi"')
+        document.createTextNode(activa ? " Desactivar micrófono" : " Activar micrófono")
       );
+    }
+    if (!activa && this.live_transcript) {
+      this.live_transcript.classList.remove("is-awake");
     }
     if (detalle && this.live_transcript) {
       this.live_transcript.textContent = String(detalle);
+    }
+  }
+
+  actualizar_estado_despierto(despierto, etiqueta = "Gemi") {
+    if (!this.live_transcript) return;
+    this.live_transcript.classList.toggle("is-awake", Boolean(despierto));
+    if (despierto) {
+      this.live_transcript.textContent = `Te escucho ("${etiqueta}")... di tu orden ahora`;
     }
   }
 
@@ -153,6 +169,30 @@ export class VoiceUiManager {
     if (this.live_transcript) {
       this.live_transcript.textContent = String(texto || "");
     }
+  }
+
+  actualizar_ejemplos_palabra(etiqueta = "Gemi") {
+    const et = String(etiqueta || "Gemi");
+    if (this.input_text) {
+      this.input_text.placeholder = `Ej: ${et}, ve a la dirección contraria de adelante`;
+    }
+    if (!this.quick_examples) return;
+    const filas = [
+      [`"${et}, avanza"`, "mueve hacia adelante"],
+      [`"${et}, ve a la dirección contraria de adelante"`, "retrocede"],
+      [`"${et}, haz lo contrario de subir el brazo"`, "baja el brazo"],
+      [`"${et}, está muy oscuro alumbra"`, "enciende la luz LED"],
+      [`"${et}, detente"`, "detiene la excavadora"]
+    ];
+    this.quick_examples.replaceChildren();
+    filas.forEach(([frase, desc]) => {
+      const li = document.createElement("li");
+      const strong = document.createElement("strong");
+      strong.textContent = frase;
+      li.appendChild(strong);
+      li.appendChild(document.createTextNode(` — ${desc}`));
+      this.quick_examples.appendChild(li);
+    });
   }
 
   dibujar_onda(samples = null) {
@@ -324,6 +364,18 @@ export class VoiceUiManager {
       if (info.modo === "LOCAL") this.stage_http_meta.textContent = `Modo local (sin red) · ${formatear_hora_local()}`;
       else if (info.modo === "ERROR") this.stage_http_meta.textContent = String(info.detalle || "Error de envío");
       else this.stage_http_meta.textContent = `Aceptado por API · ${formatear_hora_local(info.fecha_hora)}`;
+    }
+    if (this.quick_last_cmd && info.modo !== "ERROR") {
+      this.quick_last_cmd.textContent = nom;
+    }
+    if (this.quick_last_meta) {
+      if (info.modo === "LOCAL") {
+        this.quick_last_meta.textContent = `Registrado en Modo Local a las ${formatear_hora_local()} · visible en Monitoreo`;
+      } else if (info.modo === "ERROR") {
+        this.quick_last_meta.textContent = String(info.detalle || "No se pudo enviar a AWS");
+      } else {
+        this.quick_last_meta.textContent = `Enviado a AWS a las ${formatear_hora_local(info.fecha_hora)} · visible en Monitoreo`;
+      }
     }
   }
 

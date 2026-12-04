@@ -3,7 +3,7 @@
  */
 import { voice_config as config } from "./voice-config.js";
 import { AudioManager } from "./audio-manager.js";
-import { AiClient, validar_propuesta_ia, interpretar_texto_local } from "./ai-client.js";
+import { AiClient, ETIQUETAS_WAKE_WORD, validar_propuesta_ia, interpretar_texto_local } from "./ai-client.js";
 import { VoiceCommandController } from "./voice-command-controller.js";
 import { VoiceUiManager } from "./voice-ui.js";
 import { formatear_nombre_comando } from "../format-utils.js";
@@ -14,6 +14,8 @@ export class VoiceViewController {
     this.api = api_client;
     this.main_ui = main_ui;
     this.on_rds_confirmado = callbacks.on_rds_confirmado || null;
+    this.on_movimiento_registrado = callbacks.on_movimiento_registrado || null;
+    this.on_abrir_monitoreo = callbacks.on_abrir_monitoreo || null;
 
     this.voz_ui = new VoiceUiManager();
     this.ai_client = new AiClient(config.voice_api_base_url);
@@ -33,6 +35,16 @@ export class VoiceViewController {
       },
       on_aceptacion_http: (info) => {
         this.voz_ui.mostrar_aceptacion_http(info);
+        if (info.modo === "REMOTO" || info.modo === "LOCAL") {
+          this.on_movimiento_registrado?.({
+            comando: info.comando,
+            codigo: info.codigo,
+            id_historial: info.id_historial ?? null,
+            modo: info.modo,
+            origen: info.modo === "REMOTO" ? config.origen_control : "WEB-VOZ-IA-LOCAL",
+            fecha_hora: info.fecha_hora || new Date().toISOString()
+          });
+        }
         if (info.modo === "REMOTO" && this.main_ui) {
           const nom_limpio = formatear_nombre_comando(info.comando);
           this.main_ui.mostrar_estado_accion?.("aceptado", `Voz IA enviada: ${nom_limpio}`);
@@ -57,23 +69,31 @@ export class VoiceViewController {
       on_estado_escucha: (activa, detalle) => {
         this.voz_ui.actualizar_estado_escucha(activa, detalle);
       },
-      on_transcripcion_continua: async ({ texto, es_final, tiene_wake, accion }) => {
+      on_estado_despierto: (despierto, clave) => {
+        const etiq = ETIQUETAS_WAKE_WORD[clave] || "Gemi";
+        this.voz_ui.actualizar_estado_despierto(despierto, etiq);
+      },
+      on_transcripcion_continua: async ({ texto, es_final, tiene_wake, accion, solo_activacion }) => {
+        const etiq = ETIQUETAS_WAKE_WORD[this._palabra_clave_actual()] || "Gemi";
         if (!es_final) {
           this.voz_ui.actualizar_transcripcion_viva(
-            tiene_wake ? `Activación "Gemi": "${texto}"...` : `Escuchado local (0 tokens): "${texto}"`
+            tiene_wake ? `Escuché "${etiq}": "${texto}"...` : `Escuchando: "${texto}"`
           );
+          return;
+        }
+        if (solo_activacion) {
           return;
         }
         const req_wake = this._requerir_wake_word();
         if (req_wake && !tiene_wake) {
-          this.voz_ui.actualizar_transcripcion_viva(`Ignorado (sin "Gemi"): "${texto}"`);
+          this.voz_ui.actualizar_transcripcion_viva(`Escuchado sin "${etiq}": "${texto}"`);
           return;
         }
         if (tiene_wake && !accion) {
-          this.voz_ui.actualizar_transcripcion_viva('Escuché "Gemi", falta la acción (ej. "Gemi, retrocede").');
+          this.voz_ui.actualizar_transcripcion_viva(`Escuché "${etiq}", falta la acción (ej. "${etiq}, avanza").`);
           return;
         }
-        this.voz_ui.actualizar_transcripcion_viva(`Procesando orden: "${texto}"`);
+        this.voz_ui.actualizar_transcripcion_viva(`Orden entendida: "${texto}"`);
         this.voz_ui.registrar_consola("VOZ", `Frase detectada por escucha continua: "${texto}"`);
         await this._interpretar_con_ia({ tipo: "texto", texto });
       },
@@ -135,6 +155,12 @@ export class VoiceViewController {
     return sw ? Boolean(sw.checked) : true;
   }
 
+  _palabra_clave_actual() {
+    const sel = document.getElementById("voz-select-wakeword");
+    const val = String(sel?.value || "gemi").toLowerCase().trim();
+    return ETIQUETAS_WAKE_WORD[val] ? val : "gemi";
+  }
+
   al_salir_de_vista() {
     this.audio_manager.cancelar_grabacion();
     if (this.audio_manager.escucha_activa) {
@@ -166,6 +192,7 @@ export class VoiceViewController {
   async _interpretar_con_ia({ tipo, blob = null, mime_type = "audio/webm", duracion_s = 1.0, texto = "" }) {
     const proveedor = document.getElementById("voz-select-provider")?.value || "gemini";
     const requerir_wake_word = this._requerir_wake_word();
+    const palabra_clave = this._palabra_clave_actual();
     this.cmd_controller.marcar_interpretando(proveedor);
     this.voz_ui.mostrar_alerta_seguridad("");
 
@@ -173,9 +200,9 @@ export class VoiceViewController {
       let raw_resp = null;
       if (tipo === "texto") {
         if (this.ia_en_linea) {
-          raw_resp = await this.ai_client.interpretar_texto({ texto, proveedor, requerir_wake_word });
+          raw_resp = await this.ai_client.interpretar_texto({ texto, proveedor, requerir_wake_word, palabra_clave });
         } else if (this.cmd_controller.modo_local) {
-          raw_resp = interpretar_texto_local(texto, this.cmd_controller.catalogo, { requerir_wake_word });
+          raw_resp = interpretar_texto_local(texto, this.cmd_controller.catalogo, { requerir_wake_word, palabra_clave });
           this.voz_ui.registrar_consola("INFO", "Modo Local sin servidor IA: texto interpretado con simulador local.");
         } else {
           throw new Error("Servicio auxiliar IA (/voice/interpret) sin conexión.");
@@ -186,14 +213,21 @@ export class VoiceViewController {
             "Servicio auxiliar IA (/voice/interpret) no detectado en EC2. Revisa URL IA en Opciones o prueba por texto en Modo Local."
           );
         }
-        raw_resp = await this.ai_client.interpretar_audio({ blob, mime_type, duracion_s, proveedor, requerir_wake_word });
+        raw_resp = await this.ai_client.interpretar_audio({
+          blob,
+          mime_type,
+          duracion_s,
+          proveedor,
+          requerir_wake_word,
+          palabra_clave
+        });
       }
 
       const validada = validar_propuesta_ia(
         raw_resp,
         this.cmd_controller.catalogo,
         config.control_seguro,
-        { requerir_wake_word }
+        { requerir_wake_word, palabra_clave }
       );
       this.cmd_controller.recibir_propuesta(validada);
       if (!validada.valido) {
@@ -225,6 +259,20 @@ export class VoiceViewController {
       } catch (err) {
         this.voz_ui.mostrar_alerta_seguridad(err.message, "warning");
       }
+    });
+
+    document.getElementById("voz-select-wakeword")?.addEventListener("change", (e) => {
+      const clave = this._palabra_clave_actual();
+      const etiq = ETIQUETAS_WAKE_WORD[clave] || "Gemi";
+      this.audio_manager.establecer_palabra_clave(clave);
+      this.voz_ui.actualizar_ejemplos_palabra(etiq);
+      if (!this.audio_manager.escucha_activa) {
+        this.voz_ui.actualizar_transcripcion_viva(`Presiona Activar micrófono y di por ejemplo: "${etiq}, avanza".`);
+      }
+    });
+
+    document.getElementById("voz-btn-open-monitoring")?.addEventListener("click", () => {
+      this.on_abrir_monitoreo?.();
     });
 
     document.getElementById("voz-btn-record")?.addEventListener("click", async () => {
@@ -301,7 +349,8 @@ export class VoiceViewController {
         if (input) input.value = phrase;
         const proveedor = document.getElementById("voz-select-provider")?.value || "gemini";
         const resp = interpretar_texto_local(phrase, this.cmd_controller.catalogo, {
-          requerir_wake_word: this._requerir_wake_word()
+          requerir_wake_word: this._requerir_wake_word(),
+          palabra_clave: this._palabra_clave_actual()
         });
         resp.proveedor = `sim-${proveedor}`;
         this.cmd_controller.recibir_propuesta(resp);

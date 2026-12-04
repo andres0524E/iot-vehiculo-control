@@ -43,7 +43,7 @@ RAZONAMIENTO SEMÁNTICO DE PETICIONES COMPLEJAS:
 REGLAS OBLIGATORIAS DE SEGURIDAD Y WAKE WORD:
 1. Devuelve EXCLUSIVAMENTE JSON con exactamente estas llaves:
    {"valido": boolean, "transcripcion": string, "codigo": string | null, "duracion_ms": integer}
-2. Si la regla de activación indica que se requiere la palabra clave "Gemi" (o variantes fonéticas cercanas como Yemi/Gemini) y la frase NO empieza con ella, responde valido=false.
+2. Si la regla de activación indica que se requiere la palabra clave activa ("Gemi", "Robot", "Grúa" o "Alfa", incluyendo variantes fonéticas como Jimmy/Yemi/Jenny/Gemini para Gemi) y la frase NO empieza con ella, responde valido=false.
 3. Si hay silencio, ruido sin sentido, conversación casual, duda/ambigüedad, negación directa ("Gemi, no avances", "mejor no"), o MÁS DE UNA orden ("Gemi, avanza y gira"), responde {"valido": false, "transcripcion": "...", "codigo": null, "duracion_ms": 0}.
 4. Nunca inventes códigos, nunca generes SQL, rutas HTTP ni código ejecutable.
 5. Para movimientos válidos usa duracion_ms entre 500 y 1000 (0 para codigo "9")."""
@@ -96,18 +96,29 @@ class ProveedorIA(ABC):
         mime_type: str,
         filename: str = "comando.webm",
         requerir_wake_word: bool = True,
+        palabra_clave: str = "gemi",
     ) -> Dict[str, Any]:
         """Procesa bytes de audio y devuelve el JSON crudo candidato."""
 
     @abstractmethod
-    def interpretar_texto(self, texto: str, requerir_wake_word: bool = True) -> Dict[str, Any]:
+    def interpretar_texto(
+        self,
+        texto: str,
+        requerir_wake_word: bool = True,
+        palabra_clave: str = "gemi",
+    ) -> Dict[str, Any]:
         """Procesa texto de prueba en español y devuelve el JSON crudo candidato."""
 
 
-def _regla_activacion_prompt(requerir_wake_word: bool) -> str:
+def _regla_activacion_prompt(requerir_wake_word: bool, palabra_clave: str = "gemi") -> str:
+    etiquetas = {"gemi": "Gemi", "robot": "Robot", "grua": "Grúa", "alfa": "Alfa"}
+    etiqueta = etiquetas.get(str(palabra_clave or "gemi").lower(), "Gemi")
     if requerir_wake_word:
-        return "Regla de activación activa: REQUIERE iniciar con la palabra mágica 'Gemi'."
-    return "Regla de activación manual: la palabra 'Gemi' es opcional en esta petición."
+        return (
+            f"Regla de activación activa: REQUIERE iniciar con la palabra clave '{etiqueta}' "
+            "(acepta variaciones de pronunciación o acentos)."
+        )
+    return f"Regla de activación manual: la palabra '{etiqueta}' es opcional en esta petición."
 
 
 class ProveedorGemini(ProveedorIA):
@@ -133,6 +144,7 @@ class ProveedorGemini(ProveedorIA):
         mime_type: str,
         filename: str = "comando.webm",
         requerir_wake_word: bool = True,
+        palabra_clave: str = "gemi",
     ) -> Dict[str, Any]:
         client, types = self._crear_cliente()
         mime_limpio = _normalizar_mime(mime_type)
@@ -141,7 +153,7 @@ class ProveedorGemini(ProveedorIA):
                 model=self.modelo,
                 contents=[
                     INSTRUCCION_SISTEMA,
-                    _regla_activacion_prompt(requerir_wake_word),
+                    _regla_activacion_prompt(requerir_wake_word, palabra_clave),
                     types.Part.from_bytes(data=audio_bytes, mime_type=mime_limpio),
                 ],
                 config=types.GenerateContentConfig(
@@ -156,14 +168,19 @@ class ProveedorGemini(ProveedorIA):
                 raise ProveedorQuotaError("Cuota gratuita de Gemini alcanzada (HTTP 429). Espera o cambia a Groq.") from exc
             raise
 
-    def interpretar_texto(self, texto: str, requerir_wake_word: bool = True) -> Dict[str, Any]:
+    def interpretar_texto(
+        self,
+        texto: str,
+        requerir_wake_word: bool = True,
+        palabra_clave: str = "gemi",
+    ) -> Dict[str, Any]:
         client, types = self._crear_cliente()
         try:
             resp = client.models.generate_content(
                 model=self.modelo,
                 contents=[
                     INSTRUCCION_SISTEMA,
-                    _regla_activacion_prompt(requerir_wake_word),
+                    _regla_activacion_prompt(requerir_wake_word, palabra_clave),
                     f"Instrucción del usuario: {texto}",
                 ],
                 config=types.GenerateContentConfig(
@@ -220,6 +237,7 @@ class ProveedorGroq(ProveedorIA):
         mime_type: str,
         filename: str = "comando.webm",
         requerir_wake_word: bool = True,
+        palabra_clave: str = "gemi",
     ) -> Dict[str, Any]:
         client = self._crear_cliente()
         nombre_seguro = self._extension_segura(mime_type)
@@ -233,20 +251,28 @@ class ProveedorGroq(ProveedorIA):
             texto = str(getattr(trans, "text", "") or "").strip()
             if not texto:
                 return {"valido": False, "transcripcion": "", "codigo": None, "duracion_ms": 0}
-            return self.interpretar_texto(texto, requerir_wake_word=requerir_wake_word)
+            return self.interpretar_texto(texto, requerir_wake_word=requerir_wake_word, palabra_clave=palabra_clave)
         except Exception as exc:
             if _es_error_cuota(exc):
                 raise ProveedorQuotaError("Cuota gratuita de Groq alcanzada (HTTP 429). Espera o cambia a Gemini.") from exc
             raise
 
-    def interpretar_texto(self, texto: str, requerir_wake_word: bool = True) -> Dict[str, Any]:
+    def interpretar_texto(
+        self,
+        texto: str,
+        requerir_wake_word: bool = True,
+        palabra_clave: str = "gemi",
+    ) -> Dict[str, Any]:
         client = self._crear_cliente()
         try:
             chat = client.chat.completions.create(
                 model=self.chat_model,
                 messages=[
                     {"role": "system", "content": INSTRUCCION_SISTEMA},
-                    {"role": "user", "content": f"{_regla_activacion_prompt(requerir_wake_word)}\nInstrucción del usuario: {texto}"},
+                    {
+                        "role": "user",
+                        "content": f"{_regla_activacion_prompt(requerir_wake_word, palabra_clave)}\nInstrucción del usuario: {texto}",
+                    },
                 ],
                 response_format={"type": "json_object"},
                 temperature=0.0,

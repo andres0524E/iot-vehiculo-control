@@ -65,15 +65,7 @@
       </div>
     </section>
 
-    <section class="safety-bar" aria-label="Selector de IA y controles de seguridad">
-      <div class="safety-bar-left">
-        <label for="select-provider" class="small fw-bold text-warning mb-0">Proveedor IA:</label>
-        <select id="select-provider" class="form-select form-select-sm provider-select">
-          <option value="gemini">Google Gemini (Audio Multimodal)</option>
-          <option value="groq">Groq (Whisper + Chat JSON)</option>
-        </select>
-      </div>
-
+    <section class="safety-bar" aria-label="Controles de seguridad">
       <div class="safety-bar-toggles">
         <div class="form-check form-switch mb-0">
           <input class="form-check-input" type="checkbox" role="switch" id="switch-local-mode" checked>
@@ -83,11 +75,6 @@
         <div class="form-check form-switch mb-0">
           <input class="form-check-input" type="checkbox" role="switch" id="switch-arm-send">
           <label class="form-check-label small" for="switch-arm-send">Enviar a AWS</label>
-        </div>
-
-        <div class="form-check form-switch mb-0" title="Exige pronunciar 'Gemi' al iniciar una orden">
-          <input class="form-check-input" type="checkbox" role="switch" id="switch-wakeword" checked>
-          <label class="form-check-label small" for="switch-wakeword">Solo con "Gemi"</label>
         </div>
       </div>
 
@@ -102,64 +89,47 @@
     <div id="safety-alert" class="sensor-safety-alert d-none" role="alert"></div>
 
     <div class="workspace-grid">
-      <section class="plate-box d-flex flex-column gap-2" aria-label="Captura de voz y propuesta IA">
+      <section class="plate-box d-flex flex-column gap-2" aria-label="Captura de voz y confirmación">
         <div class="plate-head mb-0">
           <span class="plate-title">
-            <i class="bi bi-soundwave" aria-hidden="true"></i>
-            Micrófono y Confirmación Humana
+            <i class="bi bi-mic-fill" aria-hidden="true"></i>
+            Control por Voz
           </span>
-          <span id="voice-audio-badge" class="badge bg-secondary">Listo para grabar</span>
+          <span id="voice-audio-badge" class="badge bg-secondary">Micrófono apagado</span>
         </div>
-
-        <div class="privacy-banner">
-          <i class="bi bi-shield-check text-warning me-1" aria-hidden="true"></i>
-          En modo continuo (<strong>Activar escucha "Gemi"</strong>) el navegador escucha localmente con <strong>0 tokens</strong> hasta oír <strong>"Gemi, &lt;acción&gt;"</strong>. El audio manual (máx. 8 s / 2 MB) solo se envía si pulsas <strong>Grabar</strong>; desactiva el micrófono cuando quieras.
-        </div>
-
-        <canvas id="voice-waveform" class="waveform-canvas" width="540" height="76" aria-label="Visualizador de onda de audio"></canvas>
 
         <div class="voice-listen-bar">
           <button id="btn-voice-listen" type="button" class="btn btn-info text-dark flex-fill">
-            <i class="bi bi-ear-fill" aria-hidden="true"></i> Activar escucha "Gemi"
+            <i class="bi bi-ear-fill" aria-hidden="true"></i> Activar micrófono
           </button>
+          <div class="wakeword-picker">
+            <label for="select-wakeword" class="small text-secondary mb-0">Palabra:</label>
+            <select id="select-wakeword" class="form-select form-select-sm wakeword-select" aria-label="Palabra clave de activación">
+              <option value="gemi" selected>Gemi</option>
+              <option value="robot">Robot (Recomendada)</option>
+              <option value="grua">Grúa</option>
+              <option value="alfa">Alfa</option>
+            </select>
+          </div>
         </div>
+
+        <canvas id="voice-waveform" class="waveform-canvas" width="540" height="52" aria-label="Visualizador de voz"></canvas>
 
         <div id="voice-live-transcript" class="live-transcript-bar font-monospace" aria-live="polite">
-          Escucha continua apagada. Activa el micrófono o usa texto de prueba.
-        </div>
-
-        <div class="voice-controls-row">
-          <button id="btn-voice-record" type="button" class="btn btn-warning text-dark voice-action-btn">
-            <i class="bi bi-mic-fill" aria-hidden="true"></i> Grabar
-          </button>
-          <button id="btn-voice-finish" type="button" class="btn btn-success voice-action-btn" disabled>
-            <i class="bi bi-stop-circle-fill" aria-hidden="true"></i> Finalizar
-          </button>
-          <button id="btn-voice-cancel" type="button" class="btn btn-outline-danger voice-action-btn" disabled>
-            <i class="bi bi-x-circle" aria-hidden="true"></i> Cancelar
-          </button>
+          Presiona Activar micrófono y di por ejemplo: "Gemi, avanza".
         </div>
 
         <div id="proposal-card" class="proposal-card d-flex flex-column gap-2" data-state="idle">
           <div class="d-flex justify-content-between align-items-center flex-wrap gap-1">
-            <span class="small fw-bold text-warning">Propuesta interpretada por IA</span>
-            <span id="prop-status-badge" class="badge bg-secondary">Sin propuesta</span>
+            <span class="small fw-bold text-warning">Acción detectada</span>
+            <span id="prop-status-badge" class="badge bg-secondary">En espera</span>
           </div>
 
-          <div id="prop-transcription" class="proposal-quote font-monospace">Esperando instrucción de voz...</div>
+          <div id="prop-transcription" class="proposal-quote font-monospace">Esperando tu orden...</div>
 
-          <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
-            <strong id="prop-command-name" class="fs-5 text-light">---</strong>
-            <div class="d-flex gap-1 flex-wrap">
-              <span id="prop-code-badge" class="badge bg-dark border border-secondary font-monospace">Código: --</span>
-              <span id="prop-duration-badge" class="badge bg-dark border border-secondary font-monospace">Duración: --</span>
-              <span id="prop-latency-badge" class="badge bg-dark border border-secondary font-monospace">Latencia: --</span>
-            </div>
-          </div>
+          <strong id="prop-command-name" class="fs-4 text-light">---</strong>
 
-          <small id="prop-reason" class="text-secondary">La IA propone el comando y tú decides Confirmar o Cancelar.</small>
-
-          <pre id="prop-json-preview" class="proposal-json font-monospace">{}</pre>
+          <small id="prop-reason" class="text-secondary">Cuando escuche tu orden aparecerá aquí para confirmarla.</small>
 
           <div class="d-flex gap-2">
             <button id="btn-confirm-proposal" type="button" class="btn btn-success fw-bold flex-fill" disabled>
@@ -173,100 +143,145 @@
 
         <form id="form-voice-text" class="text-fallback-box">
           <label for="input-voice-text" class="small fw-bold text-info d-block mb-1">
-            <i class="bi bi-keyboard me-1" aria-hidden="true"></i> Entrada de texto de prueba (sin micrófono / fallback)
+            <i class="bi bi-keyboard me-1" aria-hidden="true"></i> Escribir orden (si no usas micrófono)
           </label>
           <div class="input-group input-group-sm">
-            <input id="input-voice-text" type="text" class="form-control bg-dark text-light border-secondary" placeholder="Ej: Gemi, ve a la dirección contraria de adelante...">
-            <button type="submit" class="btn btn-info text-dark fw-bold">Interpretar</button>
+            <input id="input-voice-text" type="text" class="form-control bg-dark text-light border-secondary" placeholder="Ej: Gemi, ve a la dirección contraria de adelante">
+            <button type="submit" class="btn btn-info text-dark fw-bold">Probar</button>
           </div>
         </form>
+      </section>
+
+      <section class="telemetry-column" aria-label="Resumen de estado y ejemplos rápidos">
+        <div class="plate-box quick-status-card d-flex flex-column gap-2">
+          <div class="plate-head mb-0">
+            <span class="plate-title">
+              <i class="bi bi-activity" aria-hidden="true"></i>
+              Última acción confirmada
+            </span>
+            <span id="sys-state-badge" class="badge bg-secondary">LISTO</span>
+          </div>
+          <strong id="voice-quick-last-cmd" class="fs-5 text-light">Ninguna aún</strong>
+          <small id="voice-quick-last-meta" class="text-secondary">Confirma una orden para verla aquí y enviarla a AWS cuando esté activado.</small>
+        </div>
+
+        <div class="plate-box d-flex flex-column gap-2">
+          <div class="plate-head mb-0">
+            <span class="plate-title">
+              <i class="bi bi-chat-square-quote" aria-hidden="true"></i>
+              ¿Cómo hablarle?
+            </span>
+          </div>
+          <ul id="voice-quick-examples" class="quick-examples-list mb-0">
+            <li><strong>"Gemi, avanza"</strong> — mueve hacia adelante</li>
+            <li><strong>"Gemi, ve a la dirección contraria de adelante"</strong> — retrocede</li>
+            <li><strong>"Gemi, haz lo contrario de subir el brazo"</strong> — baja el brazo</li>
+            <li><strong>"Gemi, está muy oscuro alumbra"</strong> — enciende la luz LED</li>
+            <li><strong>"Gemi, detente"</strong> — detiene la excavadora</li>
+          </ul>
+          <small class="text-secondary">Si en tu voz detecta "Jimmy" o "Yemi", también lo reconoce; si prefieres, cambia la palabra clave a <strong>Robot</strong>.</small>
+        </div>
 
         <details class="lab-drawer">
           <summary class="lab-drawer-summary">
-            <span><i class="bi bi-sliders me-1 text-warning" aria-hidden="true"></i> Opciones de laboratorio y bitácora</span>
-            <span class="small text-secondary">Endpoint IA · Casos sintéticos · Consola</span>
+            <span><i class="bi bi-sliders me-1 text-warning" aria-hidden="true"></i> Opciones avanzadas y diagnóstico</span>
+            <span class="small text-secondary">IA · Grabación manual · JSON · Guía</span>
           </summary>
           <div class="lab-drawer-body d-flex flex-column gap-2">
+            <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
+              <div class="d-flex align-items-center gap-2 flex-wrap">
+                <label for="select-provider" class="small fw-bold text-warning mb-0">IA:</label>
+                <select id="select-provider" class="form-select form-select-sm provider-select">
+                  <option value="gemini">Google Gemini (Audio Multimodal)</option>
+                  <option value="groq">Groq (Whisper + Chat JSON)</option>
+                </select>
+              </div>
+              <div class="form-check form-switch mb-0">
+                <input class="form-check-input" type="checkbox" role="switch" id="switch-wakeword" checked>
+                <label class="form-check-label small" for="switch-wakeword">Exigir palabra clave</label>
+              </div>
+            </div>
+
+            <div class="voice-controls-row">
+              <button id="btn-voice-record" type="button" class="btn btn-outline-warning btn-sm voice-action-btn">
+                <i class="bi bi-mic-fill" aria-hidden="true"></i> Grabar clip (8 s)
+              </button>
+              <button id="btn-voice-finish" type="button" class="btn btn-outline-success btn-sm voice-action-btn" disabled>
+                <i class="bi bi-stop-circle-fill" aria-hidden="true"></i> Finalizar
+              </button>
+              <button id="btn-voice-cancel" type="button" class="btn btn-outline-danger btn-sm voice-action-btn" disabled>
+                <i class="bi bi-x-circle" aria-hidden="true"></i> Cancelar
+              </button>
+            </div>
+
             <div class="input-group input-group-sm">
               <span class="input-group-text bg-dark text-warning border-secondary">URL IA</span>
               <input id="input-voice-url" type="url" class="form-control bg-dark text-light border-secondary font-monospace" value="https://3.214.170.24.nip.io">
               <button id="btn-save-voice-url" type="button" class="btn btn-outline-warning fw-bold">Aplicar</button>
             </div>
 
+            <div class="d-flex gap-1 flex-wrap">
+              <span id="prop-code-badge" class="badge bg-dark border border-secondary font-monospace">Código: --</span>
+              <span id="prop-duration-badge" class="badge bg-dark border border-secondary font-monospace">Duración: --</span>
+              <span id="prop-latency-badge" class="badge bg-dark border border-secondary font-monospace">Latencia: --</span>
+            </div>
+            <pre id="prop-json-preview" class="proposal-json font-monospace">{}</pre>
+
+            <div class="lcd-panel">
+              <div class="d-flex justify-content-between align-items-center flex-wrap gap-1 mb-2 pb-1 border-bottom border-dark">
+                <span class="fw-bold small text-uppercase">Pipeline técnico</span>
+                <span id="sys-state-detail" class="small fw-semibold">Iniciado en Modo Local</span>
+              </div>
+              <div class="pipeline-grid">
+                <div class="pipeline-box">
+                  <span class="pipeline-label">Propuesta IA</span>
+                  <strong id="stage-ai-text" class="pipeline-value">En espera</strong>
+                  <small id="stage-ai-meta" class="pipeline-meta">Sin transcripción</small>
+                </div>
+                <div class="pipeline-box">
+                  <span class="pipeline-label">Orden confirmada</span>
+                  <strong id="stage-req-cmd" class="pipeline-value">Detener</strong>
+                  <small id="stage-req-meta" class="pipeline-meta">En espera</small>
+                </div>
+                <div class="pipeline-box">
+                  <span class="pipeline-label">Aceptación HTTP</span>
+                  <strong id="stage-http-status" class="pipeline-value">En espera</strong>
+                  <small id="stage-http-meta" class="pipeline-meta">Sin envío activo</small>
+                </div>
+                <div class="pipeline-box">
+                  <span class="pipeline-label">Último evento WSS</span>
+                  <strong id="stage-wss-event" class="pipeline-value">Detener</strong>
+                  <small id="stage-wss-meta" class="pipeline-meta">Conectando...</small>
+                </div>
+              </div>
+            </div>
+
             <div class="d-flex flex-wrap gap-1">
               <button type="button" class="btn btn-sm btn-outline-warning" data-voice-sim="Gemi, avanza">Gemi, avanza</button>
-              <button type="button" class="btn btn-sm btn-outline-warning" data-voice-sim="Gemi, ve a la dirección contraria de adelante">Opuesto: adelante (Retrocede)</button>
-              <button type="button" class="btn btn-sm btn-outline-warning" data-voice-sim="Gemi, haz lo contrario de subir el brazo">Opuesto: subir brazo (Baja)</button>
-              <button type="button" class="btn btn-sm btn-outline-info" data-voice-sim="Gemi, ve al lado contrario de la derecha">Opuesto: derecha (Gira izq.)</button>
-              <button type="button" class="btn btn-sm btn-outline-info" data-voice-sim="Gemi, está muy oscuro alumbra">Indirecta: alumbra (LED)</button>
-              <button type="button" class="btn btn-sm btn-outline-info" data-voice-sim="Gemi, sube el brazo">Gemi, sube brazo</button>
-              <button type="button" class="btn btn-sm btn-outline-danger" data-voice-sim="avanza hacia adelante">Sin "Gemi" (Ignorar)</button>
-              <button type="button" class="btn btn-sm btn-outline-danger" data-voice-sim="Gemi, no avances">Gemi, negación (Rechazar)</button>
-              <button type="button" class="btn btn-sm btn-outline-danger" data-voice-sim="Gemi, avanza y luego sube el brazo">Gemi, multiorden (Rechazar)</button>
+              <button type="button" class="btn btn-sm btn-outline-warning" data-voice-sim="Gemi, ve a la dirección contraria de adelante">Opuesto: adelante</button>
+              <button type="button" class="btn btn-sm btn-outline-warning" data-voice-sim="Robot, baja el brazo">Robot, baja brazo</button>
+              <button type="button" class="btn btn-sm btn-outline-danger" data-voice-sim="avanza hacia adelante">Sin clave (Ignorar)</button>
+              <button type="button" class="btn btn-sm btn-outline-danger" data-voice-sim="Gemi, no avances">Negación (Rechazar)</button>
+            </div>
+
+            <div class="table-responsive legend-table-wrap">
+              <table class="table table-dark table-sm align-middle mb-0">
+                <thead>
+                  <tr>
+                    <th>Comando</th>
+                    <th>Frases de ejemplo</th>
+                    <th class="text-end">Código / Pulso</th>
+                  </tr>
+                </thead>
+                <tbody id="voice-legend-tbody"></tbody>
+              </table>
             </div>
 
             <div class="d-flex justify-content-between align-items-center">
-              <span class="small fw-bold text-warning"><i class="bi bi-terminal me-1" aria-hidden="true"></i> Consola con hora</span>
+              <span class="small fw-bold text-warning"><i class="bi bi-terminal me-1" aria-hidden="true"></i> Consola técnica</span>
               <button id="btn-clear-console" type="button" class="btn btn-sm btn-outline-secondary py-0 px-2">Limpiar</button>
             </div>
             <div id="voice-console-log" class="console-log" role="log" aria-live="polite"></div>
-          </div>
-        </details>
-      </section>
-
-      <section class="telemetry-column" aria-label="Estado del sistema y frases de voz">
-        <div class="lcd-panel">
-          <div class="d-flex justify-content-between align-items-center flex-wrap gap-1 mb-2 pb-1 border-bottom border-dark">
-            <div class="d-flex align-items-center gap-2">
-              <span class="fw-bold small text-uppercase">Estado:</span>
-              <span id="sys-state-badge" class="badge bg-secondary">DESARMADO</span>
-            </div>
-            <span id="sys-state-detail" class="small fw-semibold">Iniciado en Modo Local</span>
-          </div>
-
-          <div class="pipeline-grid">
-            <div class="pipeline-box">
-              <span class="pipeline-label">Propuesta IA</span>
-              <strong id="stage-ai-text" class="pipeline-value">En espera</strong>
-              <small id="stage-ai-meta" class="pipeline-meta">Sin transcripción</small>
-            </div>
-
-            <div class="pipeline-box">
-              <span class="pipeline-label">Orden confirmada</span>
-              <strong id="stage-req-cmd" class="pipeline-value">Detener</strong>
-              <small id="stage-req-meta" class="pipeline-meta">En espera</small>
-            </div>
-
-            <div class="pipeline-box">
-              <span class="pipeline-label">Aceptación HTTP</span>
-              <strong id="stage-http-status" class="pipeline-value">En espera</strong>
-              <small id="stage-http-meta" class="pipeline-meta">Sin envío activo</small>
-            </div>
-
-            <div class="pipeline-box">
-              <span class="pipeline-label">Último evento WSS</span>
-              <strong id="stage-wss-event" class="pipeline-value">Detener</strong>
-              <small id="stage-wss-meta" class="pipeline-meta">Conectando...</small>
-            </div>
-          </div>
-        </div>
-
-        <details class="legend-drawer" open>
-          <summary class="legend-drawer-summary">
-            <span class="plate-title"><i class="bi bi-chat-square-quote" aria-hidden="true"></i> Guía de Frases en Español y Códigos Reales</span>
-            <span class="small text-secondary">Ver / ocultar</span>
-          </summary>
-          <div class="table-responsive legend-table-wrap">
-            <table class="table table-dark table-sm align-middle mb-0">
-              <thead>
-                <tr>
-                  <th>Comando</th>
-                  <th>Frases de ejemplo</th>
-                  <th class="text-end">Código / Pulso</th>
-                </tr>
-              </thead>
-              <tbody id="voice-legend-tbody"></tbody>
-            </table>
           </div>
         </details>
       </section>

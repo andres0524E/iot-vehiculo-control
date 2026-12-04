@@ -5196,6 +5196,38 @@ body[data-role="invitado"] #vehicle-meta {
   gap: 6px;
 }
 
+#panel-voz .live-transcript-bar.is-awake {
+  border-color: #3f9b3a;
+  background: rgba(20, 56, 24, 0.92);
+  color: #b8ffae;
+}
+
+#panel-voz .wakeword-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+#panel-voz .wakeword-select {
+  background-color: #16181e;
+  color: #ffd873;
+  border: 1.5px solid #594118;
+  font-weight: 700;
+  font-size: 0.78rem;
+  width: auto;
+  min-height: 40px;
+}
+
+#panel-voz .quick-examples-list {
+  padding-left: 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 0.78rem;
+  color: #dbe2f0;
+}
+
 #panel-voz .privacy-banner {
   background: rgba(16, 18, 24, 0.72);
   border: 1px solid #3c404d;
@@ -5207,7 +5239,7 @@ body[data-role="invitado"] #vehicle-meta {
 
 #panel-voz .waveform-canvas {
   width: 100%;
-  height: 76px;
+  height: 52px;
   border-radius: 10px;
   border: 2px solid #15171d;
   background: #101217;

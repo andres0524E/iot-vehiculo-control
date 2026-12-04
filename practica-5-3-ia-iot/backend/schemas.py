@@ -149,6 +149,26 @@ class RespuestaInterpretacionVoz(BaseModel):
     latencia_ms: int = 0
 
 
+WAKE_WORDS_MAP: Dict[str, tuple[str, ...]] = {
+    "gemi": (
+        "gemi", "gemy", "gemis", "gemini", "geminis", "gema",
+        "yemi", "yeimi", "yimi", "yeni", "yenni",
+        "jemi", "jimmy", "jimi", "jimmi", "jenny", "jeni", "jamie",
+        "hemi", "emi", "demi", "geni", "chemi", "remi", "kemi", "quemi", "semi",
+    ),
+    "robot": ("robot", "robbot", "robor", "roboc"),
+    "grua": ("grua", "gruas", "gruba"),
+    "alfa": ("alfa", "alpha"),
+}
+
+ETIQUETAS_WAKE_WORD: Dict[str, str] = {
+    "gemi": "Gemi",
+    "robot": "Robot",
+    "grua": "Grúa",
+    "alfa": "Alfa",
+}
+
+
 def normalizar_texto_es(texto: str) -> str:
     """Normaliza tildes y espacios para validaciones deterministas en español."""
     limpio = unicodedata.normalize("NFD", str(texto or ""))
@@ -156,10 +176,16 @@ def normalizar_texto_es(texto: str) -> str:
     return re.sub(r"\s+", " ", sin_acentos.lower()).strip()
 
 
-def extraer_orden_wake_word(texto_norm: str) -> tuple[bool, str]:
-    """Detecta la palabra de activación 'Gemi' (y variantes fonéticas) al inicio y retorna (detectada, accion)."""
+def extraer_orden_wake_word(texto_norm: str, palabra_clave: str = "gemi") -> tuple[bool, str]:
+    """Detecta la palabra de activación elegida (y variantes fonéticas multi-voz) al inicio."""
+    clave = normalizar_texto_es(palabra_clave) or "gemi"
+    if clave not in WAKE_WORDS_MAP:
+        clave = "gemi"
+    variantes = WAKE_WORDS_MAP[clave]
+    alternativas = "|".join(re.escape(v) for v in variantes)
+    extra_fuzzy = r"|[gjyhc]e[mn]i[sx]?|ji[mn]{1,2}[iy]" if clave == "gemi" else ""
     patron = re.compile(
-        r"^(?:(?:oye|hey|hola|ok|okay|por favor)\s+)*(?:gemi|yemi|jemi|hemi|yeimi|gemis|gemini)\b[\s,:;.-]*(.*)$"
+        rf"^(?:(?:oye|hey|hola|ok|okay|a ver|eh|bueno|por favor)\s+)*(?:{alternativas}{extra_fuzzy})\b[\s,:;.-]*(.*)$"
     )
     match = patron.match(texto_norm)
     if not match:
@@ -208,11 +234,12 @@ def validar_y_normalizar_propuesta(
     latencia_ms: int,
     texto_respaldo: Optional[str] = None,
     requerir_wake_word: bool = False,
+    palabra_clave: str = "gemi",
 ) -> RespuestaInterpretacionVoz:
     """
     Valida estrictamente la salida JSON del proveedor IA antes de entregarla al cliente.
     Rechaza negaciones, múltiples instrucciones, código/SQL y códigos fuera de catálogo.
-    Si requerir_wake_word es True, exige iniciar con la palabra mágica 'Gemi'.
+    Si requerir_wake_word es True, exige iniciar con la palabra clave activa (Gemi, Robot, Grúa o Alfa).
     """
     if not isinstance(raw_dict, dict):
         return _respuesta_rechazada("", "La respuesta de IA no es un objeto JSON válido.", proveedor, modelo, latencia_ms)
@@ -240,11 +267,13 @@ def validar_y_normalizar_propuesta(
     if not norm_txt:
         return _respuesta_rechazada("", "No se detectó voz o instrucción clara.", proveedor, modelo, latencia_ms)
 
-    tiene_wake, accion_txt = extraer_orden_wake_word(norm_txt)
+    clave_wake = normalizar_texto_es(palabra_clave) or "gemi"
+    etiqueta_wake = ETIQUETAS_WAKE_WORD.get(clave_wake, "Gemi")
+    tiene_wake, accion_txt = extraer_orden_wake_word(norm_txt, clave_wake)
     if requerir_wake_word and not tiene_wake:
         return _respuesta_rechazada(
             transcripcion,
-            "Se requiere iniciar con la palabra de activación 'Gemi' (ejemplo: 'Gemi, avanza').",
+            f"Se requiere iniciar con la palabra clave '{etiqueta_wake}' (ejemplo: '{etiqueta_wake}, avanza').",
             proveedor,
             modelo,
             latencia_ms,
@@ -253,7 +282,7 @@ def validar_y_normalizar_propuesta(
     if tiene_wake and not accion_txt:
         return _respuesta_rechazada(
             transcripcion,
-            "Escuché 'Gemi', pero faltó indicar la acción (ejemplo: 'Gemi, retrocede').",
+            f"Escuché '{etiqueta_wake}', pero faltó indicar la acción (ejemplo: '{etiqueta_wake}, retrocede').",
             proveedor,
             modelo,
             latencia_ms,
