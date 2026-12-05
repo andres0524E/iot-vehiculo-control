@@ -17,7 +17,7 @@ export const voice_config = {
   control_seguro: {
     duracion_min_ms: 500,
     duracion_max_ms: 1000,
-    pulso_default_ms: 750,
+    pulso_default_ms: 1000,
     iniciar_modo_local: true,
     iniciar_armado: false
   },

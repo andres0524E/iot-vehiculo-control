@@ -136,6 +136,11 @@ function requerir_wake_word() {
   return sw ? Boolean(sw.checked) : true;
 }
 
+function requerir_confirmacion_manual() {
+  const sw = document.getElementById("switch-manual-confirm");
+  return sw ? Boolean(sw.checked) : false;
+}
+
 function palabra_clave_actual() {
   const sel = document.getElementById("select-wakeword");
   const val = String(sel?.value || "gemi").toLowerCase().trim();
@@ -193,6 +198,10 @@ async function interpretar_con_ia({ tipo, blob = null, mime_type = "audio/webm",
     cmd_controller.recibir_propuesta(validada);
     if (!validada.valido) {
       ui.mostrar_alerta_seguridad(validada.motivo, "warning");
+    } else if (!requerir_confirmacion_manual()) {
+      const es_remoto = Boolean(cmd_controller.armado && !cmd_controller.modo_local);
+      const ok = await cmd_controller.confirmar_propuesta();
+      ui.mostrar_orden_ejecutada(validada, es_remoto, ok);
     }
   } catch (error) {
     const msg = error?.es_cuota
@@ -276,9 +285,19 @@ document.getElementById("btn-voice-listen")?.addEventListener("click", async () 
   }
   try {
     await audio_manager.iniciar_escucha_continua();
+    if (cmd_controller.modo_local) {
+      ui.mostrar_alerta_seguridad(
+        "Estás en Modo Local (no mueve el carrito). Activa 'Enviar al carrito (AWS)' arriba para control real.",
+        "warning"
+      );
+    }
   } catch (err) {
     ui.mostrar_alerta_seguridad(err.message, "warning");
   }
+});
+
+document.getElementById("switch-manual-confirm")?.addEventListener("change", (e) => {
+  ui.establecer_confirmacion_manual(Boolean(e.target.checked));
 });
 
 document.getElementById("select-wakeword")?.addEventListener("change", () => {

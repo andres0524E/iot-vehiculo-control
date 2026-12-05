@@ -69,8 +69,9 @@
       <div class="safety-bar-toggles">
         <div class="form-check form-switch mb-0">
           <input class="form-check-input" type="checkbox" role="switch" id="switch-arm-send">
-          <label class="form-check-label small" for="switch-arm-send">Enviar a AWS</label>
+          <label class="form-check-label small" for="switch-arm-send">Enviar al carrito (AWS)</label>
         </div>
+        <span id="voice-aws-mode-pill" class="badge bg-warning text-dark">Modo Local (no mueve el carrito)</span>
       </div>
 
       <div class="safety-bar-stop">
@@ -122,7 +123,7 @@
 
           <strong id="prop-command-name" class="fs-4 text-light">---</strong>
 
-          <div class="d-flex gap-2">
+          <div id="voice-manual-actions" class="d-flex gap-2 d-none">
             <button id="btn-confirm-proposal" type="button" class="btn btn-success fw-bold flex-fill" disabled>
               <i class="bi bi-check-circle-fill me-1" aria-hidden="true"></i> Confirmar y Ejecutar
             </button>
@@ -178,6 +179,10 @@
               <div class="form-check form-switch mb-0">
                 <input class="form-check-input" type="checkbox" role="switch" id="switch-wakeword" checked>
                 <label class="form-check-label small" for="switch-wakeword">Exigir palabra clave</label>
+              </div>
+              <div class="form-check form-switch mb-0">
+                <input class="form-check-input" type="checkbox" role="switch" id="switch-manual-confirm">
+                <label class="form-check-label small" for="switch-manual-confirm">Confirmar manualmente antes de enviar</label>
               </div>
             </div>
 

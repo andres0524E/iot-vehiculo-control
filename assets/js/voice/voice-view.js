@@ -159,6 +159,11 @@ export class VoiceViewController {
     return sw ? Boolean(sw.checked) : true;
   }
 
+  _requerir_confirmacion_manual() {
+    const sw = document.getElementById("voz-switch-manual-confirm");
+    return sw ? Boolean(sw.checked) : false;
+  }
+
   _palabra_clave_actual() {
     const sel = document.getElementById("voz-select-wakeword");
     const val = String(sel?.value || "gemi").toLowerCase().trim();
@@ -237,6 +242,10 @@ export class VoiceViewController {
       this.cmd_controller.recibir_propuesta(validada);
       if (!validada.valido) {
         this.voz_ui.mostrar_alerta_seguridad(validada.motivo, "warning");
+      } else if (!this._requerir_confirmacion_manual()) {
+        const es_remoto = Boolean(this.cmd_controller.armado && !this.cmd_controller.modo_local);
+        const ok = await this.cmd_controller.confirmar_propuesta();
+        this.voz_ui.mostrar_orden_ejecutada(validada, es_remoto, ok);
       }
     } catch (error) {
       const msg = error?.es_cuota
@@ -257,9 +266,19 @@ export class VoiceViewController {
       }
       try {
         await this.audio_manager.iniciar_escucha_continua();
+        if (this.cmd_controller.modo_local) {
+          const aviso = this.cmd_controller.bloqueado_por_invitado
+            ? "Modo Invitado: inicia sesión arriba o activa la prueba de 10 min en Control para mover el carrito en AWS."
+            : "Estás en Modo Local (no mueve el carrito). Activa 'Enviar al carrito (AWS)' arriba para control real.";
+          this.voz_ui.mostrar_alerta_seguridad(aviso, "warning");
+        }
       } catch (err) {
         this.voz_ui.mostrar_alerta_seguridad(err.message, "warning");
       }
+    });
+
+    document.getElementById("voz-switch-manual-confirm")?.addEventListener("change", (e) => {
+      this.voz_ui.establecer_confirmacion_manual(Boolean(e.target.checked));
     });
 
     document.getElementById("voz-select-wakeword")?.addEventListener("change", (e) => {

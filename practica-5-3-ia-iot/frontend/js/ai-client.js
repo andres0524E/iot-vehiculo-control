@@ -290,7 +290,7 @@ export function validar_propuesta_ia(
  * Intérprete local determinista exclusivo para Modo Local / pruebas sin servidor IA remoto.
  */
 function resolver_intencion_opuesta(cmd_norm) {
-  const es_opuesto = /\b(contrari[oa]|opuest[oa]|al reves|reves|sentido contrario|direccion contraria|lado contrario)\b/.test(
+  const es_opuesto = /\b(contrari[oa]|opuest[oa]|al reves|reves|sentido contrario|direccion contraria|lado contrario|al otro lado|otro lado|en vez de)\b/.test(
     cmd_norm
   );
   if (!es_opuesto) return null;
@@ -299,12 +299,10 @@ function resolver_intencion_opuesta(cmd_norm) {
     if (/\b(izquierd[ao]?|izq)\b/.test(cmd_norm)) return "4";
     if (/\b(derech[ao]?|der)\b/.test(cmd_norm)) return "3";
   }
-  if (/\b(brazo|pala|cucharon)\b/.test(cmd_norm)) {
-    if (/\b(subir|sube|suba|subiendo|levantar|levanta|alza|arriba)\b/.test(cmd_norm)) return "5";
-    if (/\b(bajar|baja|baje|bajando|descender|desciende|abajo)\b/.test(cmd_norm)) return "6";
-  }
-  if (/\b(avanzar|avanza|avance|adelante|frente)\b/.test(cmd_norm)) return "2";
-  if (/\b(retroceder|retrocede|atras|reversa)\b/.test(cmd_norm)) return "1";
+  if (/\b(subir|sube|suba|subiendo|levantar|levanta|alza|alzar|eleva|arriba)\b/.test(cmd_norm)) return "5";
+  if (/\b(bajar|baja|baje|bajando|descender|desciende|abajo)\b/.test(cmd_norm)) return "6";
+  if (/\b(avanzar|avanza|avance|adelante|delante|frente)\b/.test(cmd_norm)) return "2";
+  if (/\b(retroceder|retrocede|atras|detras|reversa|regresar|regresa)\b/.test(cmd_norm)) return "1";
   if (/\b(izquierd[ao]?|izq)\b/.test(cmd_norm)) return "7";
   if (/\b(derech[ao]?|der)\b/.test(cmd_norm)) return "8";
   return null;
@@ -336,6 +334,7 @@ export function interpretar_texto_local(texto, catalogo = config.catalogo_respal
     );
   }
 
+  const pulso_std = Number(config.control_seguro?.pulso_default_ms) || 1000;
   const codigo_opuesto = resolver_intencion_opuesta(cmd_norm);
   if (codigo_opuesto) {
     return validar_propuesta_ia(
@@ -343,7 +342,7 @@ export function interpretar_texto_local(texto, catalogo = config.catalogo_respal
         valido: true,
         transcripcion: original,
         codigo: codigo_opuesto,
-        duracion_ms: 750,
+        duracion_ms: pulso_std,
         motivo: `Interpretación semántica inversa: '${original}'`,
         proveedor: "local",
         modelo: "simulador-local",
@@ -359,19 +358,19 @@ export function interpretar_texto_local(texto, catalogo = config.catalogo_respal
   const reglas = [
     { codigo: "13", pat: /(90|noventa).*(izquierda|izq)|(izquierda|izq).*(90|noventa)/ },
     { codigo: "14", pat: /(90|noventa).*(derecha|der)|(derecha|der).*(90|noventa)/ },
-    { codigo: "15", pat: /(360|trescientos sesenta|vuelta completa)/ },
-    { codigo: "9", pat: /^(alto|para|parar|detente|detener|stop|frena|detener todo)$|\b(alto|detente|detener|para todo|stop|quedate quieto|deja de mover)\b/ },
-    { codigo: "6", pat: /\b(sube|subir|levanta|levantar|alza)\b.*\b(brazo|pala|cucharon)\b/ },
-    { codigo: "5", pat: /\b(baja|bajar|desciende)\b.*\b(brazo|pala|cucharon)\b/ },
-    { codigo: "3", pat: /\b(palanca|cabina|torreta)\b.*\b(izquierda|izq)\b|\b(izquierda|izq)\b.*\b(palanca|cabina)\b/ },
-    { codigo: "4", pat: /\b(palanca|cabina|torreta)\b.*\b(derecha|der)\b|\b(derecha|der)\b.*\b(palanca|cabina)\b/ },
-    { codigo: "8", pat: /\b(gira|girar|dobla|vuelta|ve)\b.*\b(izquierda|izq)\b|^izquierda$/ },
-    { codigo: "7", pat: /\b(gira|girar|dobla|vuelta|ve)\b.*\b(derecha|der)\b|^derecha$/ },
-    { codigo: "1", pat: /\b(avanza|avanzar|adelante|frente)\b/ },
-    { codigo: "2", pat: /\b(retrocede|retroceder|atras|reversa)\b/ },
-    { codigo: "11", pat: /\b(luz|luces|led|foco|ilumina|alumbra|oscuro|oscuridad)\b/ },
-    { codigo: "10", pat: /\b(sonido|claxon|bocina|pita|toca|avisa|haz ruido)\b/ },
-    { codigo: "12", pat: /\b(demo|rutina|secuencia)\b/ }
+    { codigo: "15", pat: /(360|trescientos sesenta|vuelta completa|giro completo|da una vuelta|date una vuelta)/ },
+    { codigo: "9", pat: /\b(alto|detente|detener|deten|parate|parale|parar|stop|frena|frenar|quieto|quedate quieto|deja de mover)\b|\bpara\b(?!\s+(?:adelante|delante|atras|detras|arriba|abajo|frente|la\b|el\b|izquierda|derecha))/ },
+    { codigo: "3", pat: /\b(palanca|cabina|torreta)\b.*\b(izquierd[ao]?|izq)\b|\b(izquierd[ao]?|izq)\b.*\b(palanca|cabina|torreta)\b/ },
+    { codigo: "4", pat: /\b(palanca|cabina|torreta)\b.*\b(derech[ao]?|der)\b|\b(derech[ao]?|der)\b.*\b(palanca|cabina|torreta)\b/ },
+    { codigo: "6", pat: /\b(sube|subir|suba|levanta|levantar|alza|alzar|eleva|elevar|arriba)\b/ },
+    { codigo: "5", pat: /\b(baja|bajar|baje|desciende|descender|abajo|agacha)\b/ },
+    { codigo: "8", pat: /\b(izquierd[ao]?|izq)\b/ },
+    { codigo: "7", pat: /\b(derech[ao]?|der)\b/ },
+    { codigo: "1", pat: /\b(avanza|avanzar|avance|adelante|delante|frente|enfrente|camina|caminar|muevete|arranca|sigue|derecho|dale)\b/ },
+    { codigo: "2", pat: /\b(retrocede|retroceder|atras|detras|reversa|regresa|regresar|echate|devuelvete|marcha atras)\b/ },
+    { codigo: "11", pat: /\b(luz|luces|led|foco|focos|faro|faros|lampara|ilumina|alumbra|oscuro|oscuridad|prende|enciende)\b/ },
+    { codigo: "10", pat: /\b(sonido|claxon|bocina|pita|pitar|pito|toca|avisa|alerta|sirena|alarma|haz ruido|ruido)\b/ },
+    { codigo: "12", pat: /\b(demo|rutina|secuencia|demostracion)\b/ }
   ];
 
   const coincidencia = reglas.find((r) => r.pat.test(cmd_norm));
@@ -398,7 +397,7 @@ export function interpretar_texto_local(texto, catalogo = config.catalogo_respal
       valido: true,
       transcripcion: original,
       codigo: coincidencia.codigo,
-      duracion_ms: coincidencia.codigo === "9" ? 0 : 750,
+      duracion_ms: coincidencia.codigo === "9" ? 0 : pulso_std,
       proveedor: "local",
       modelo: "simulador-local",
       latencia_ms: 2,

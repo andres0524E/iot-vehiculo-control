@@ -44,7 +44,9 @@ export class VoiceUiManager {
     this.ind_ia_badge = document.getElementById("voz-ind-ia-badge");
     this.switch_local_mode = document.getElementById("voz-switch-local-mode");
     this.switch_arm_send = document.getElementById("voz-switch-arm-send");
+    this.aws_mode_pill = document.getElementById("voz-aws-mode-pill");
     this.switch_wakeword = document.getElementById("voz-switch-wakeword");
+    this.switch_manual_confirm = document.getElementById("voz-switch-manual-confirm");
     this.select_provider = document.getElementById("voz-select-provider");
     this.safety_alert = document.getElementById("voz-safety-alert");
 
@@ -70,6 +72,7 @@ export class VoiceUiManager {
     this.prop_latency_badge = document.getElementById("voz-prop-latency-badge");
     this.prop_reason = document.getElementById("voz-prop-reason");
     this.prop_json_preview = document.getElementById("voz-prop-json-preview");
+    this.manual_actions = document.getElementById("voz-manual-actions");
     this.btn_confirm_prop = document.getElementById("voz-btn-confirm-proposal");
     this.btn_cancel_prop = document.getElementById("voz-btn-cancel-proposal");
 
@@ -257,6 +260,45 @@ export class VoiceUiManager {
       this.switch_arm_send.checked = flags.armado;
       if (flags.armado) this.mostrar_alerta_seguridad("");
     }
+    if (this.aws_mode_pill) {
+      const en_aws = Boolean(flags.armado && !flags.modo_local);
+      this.aws_mode_pill.className = en_aws ? "badge bg-success" : "badge bg-warning text-dark";
+      this.aws_mode_pill.textContent = en_aws
+        ? "AWS activo (mueve el carrito)"
+        : "Modo Local (no mueve el carrito)";
+    }
+  }
+
+  establecer_confirmacion_manual(manual = false) {
+    if (this.manual_actions) {
+      this.manual_actions.classList.toggle("d-none", !manual);
+    }
+  }
+
+  mostrar_orden_ejecutada(propuesta, es_remoto = false, ok = true) {
+    if (!this.proposal_card || !propuesta) return;
+    const nom = formatear_nombre_legible(propuesta.nombre_comando, propuesta.codigo);
+    this.proposal_card.dataset.state = ok ? "valid" : "rejected";
+    if (this.prop_transcription) {
+      this.prop_transcription.textContent = propuesta.transcripcion ? `"${propuesta.transcripcion}"` : "---";
+    }
+    if (this.prop_command_name) {
+      this.prop_command_name.textContent = nom;
+    }
+    if (this.prop_status_badge) {
+      if (!ok) {
+        this.prop_status_badge.className = "badge bg-danger";
+        this.prop_status_badge.textContent = "Error al enviar";
+      } else if (es_remoto) {
+        this.prop_status_badge.className = "badge bg-success";
+        this.prop_status_badge.textContent = "Enviado al carrito (AWS)";
+      } else {
+        this.prop_status_badge.className = "badge bg-info text-dark";
+        this.prop_status_badge.textContent = "Simulado (Modo Local)";
+      }
+    }
+    if (this.btn_confirm_prop) this.btn_confirm_prop.disabled = true;
+    if (this.btn_cancel_prop) this.btn_cancel_prop.disabled = true;
   }
 
   mostrar_propuesta(propuesta) {

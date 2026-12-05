@@ -275,6 +275,19 @@ test("10. Palabras clave seleccionables alternativas (Robot, Grúa, Alfa)", () =
   assert.equal(r_mismatch.valido, false);
 });
 
+test("11. Frases naturales en español coloquial y modos opuestos sin repetir sustantivos", () => {
+  const opts = { requerir_wake_word: true, palabra_clave: "robot" };
+  assert.equal(interpretar_texto_local("Robot, ve para adelante", config.catalogo_respaldo, opts).codigo, "1");
+  assert.equal(interpretar_texto_local("Robot, a la izquierda", config.catalogo_respaldo, opts).codigo, "8");
+  assert.equal(interpretar_texto_local("Robot, voltea a la derecha", config.catalogo_respaldo, opts).codigo, "7");
+  assert.equal(interpretar_texto_local("Robot, párate", config.catalogo_respaldo, opts).codigo, "9");
+  assert.equal(interpretar_texto_local("Robot, para", config.catalogo_respaldo, opts).codigo, "9");
+  assert.equal(interpretar_texto_local("Robot, regresa", config.catalogo_respaldo, opts).codigo, "2");
+  assert.equal(interpretar_texto_local("Robot, arriba", config.catalogo_respaldo, opts).codigo, "6");
+  assert.equal(interpretar_texto_local("Robot, al otro lado de la derecha", config.catalogo_respaldo, opts).codigo, "8");
+  assert.equal(interpretar_texto_local("Robot, lo opuesto de subir", config.catalogo_respaldo, opts).codigo, "5");
+});
+
 for (const t of pruebas) {
   try {
     await t.fn();
