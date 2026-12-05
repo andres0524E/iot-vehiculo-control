@@ -53,7 +53,8 @@ export class SensorViewController {
       },
       on_aceptacion_http: (info) => {
         this.sns_ui.mostrar_aceptacion_http(info);
-        if (info.modo === "REMOTO" || info.modo === "LOCAL") {
+        const es_stop_local = info.modo === "LOCAL" && Number(info.codigo) === 9;
+        if (info.modo === "REMOTO" || (info.modo === "LOCAL" && !es_stop_local)) {
           this.on_movimiento_registrado?.({
             comando: info.comando,
             codigo: info.codigo,

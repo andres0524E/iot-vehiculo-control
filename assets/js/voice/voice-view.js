@@ -35,7 +35,11 @@ export class VoiceViewController {
       },
       on_aceptacion_http: (info) => {
         this.voz_ui.mostrar_aceptacion_http(info);
-        if (info.modo === "REMOTO" || info.modo === "LOCAL") {
+        const es_stop_interno_local =
+          info.modo === "LOCAL" &&
+          Number(info.codigo) === 9 &&
+          /Cambio|Desarme|Pantalla|Fin de pulso/i.test(String(info.detalle || ""));
+        if ((info.modo === "REMOTO" || info.modo === "LOCAL") && !es_stop_interno_local) {
           this.on_movimiento_registrado?.({
             comando: info.comando,
             codigo: info.codigo,
@@ -365,11 +369,7 @@ export class VoiceViewController {
       if (this.audio_manager.escucha_activa) {
         this.audio_manager.detener_escucha_continua("Micrófono cerrado al ocultar pantalla");
       }
-      if (this.cmd_controller.armado && !this.cmd_controller.modo_local) {
-        this.cmd_controller.desarmar_por_fallo("Pantalla oculta (visibilitychange)", true);
-      } else {
-        this.cmd_controller.cancelar_propuesta("Propuesta cancelada al ocultar pantalla");
-      }
+      this.cmd_controller.cancelar_propuesta("Propuesta cancelada al ocultar pantalla");
     });
 
     window.addEventListener("pagehide", () => {

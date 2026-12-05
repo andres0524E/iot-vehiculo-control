@@ -138,8 +138,12 @@ export class ApiClient {
     return await this._request(config.endpoints.estado(id_vehiculo), { method: "GET", cache: "no-store" });
   }
 
-  async obtener_historial(id_vehiculo = config.id_vehiculo) {
-    return await this._request(config.endpoints.historial(id_vehiculo), { method: "GET", cache: "no-store" });
+  async obtener_historial(id_vehiculo = config.id_vehiculo, limit = config.max_historial_rows || 25) {
+    const limite_seguro = Math.max(1, Math.min(50, Number(limit) || 25));
+    return await this._request(
+      `${config.endpoints.historial(id_vehiculo)}?limit=${limite_seguro}`,
+      { method: "GET", cache: "no-store" }
+    );
   }
 
   async obtener_demos(id_vehiculo = config.id_vehiculo) {

@@ -157,11 +157,11 @@ export class MonitoringSync {
 
     this.historial_rds.forEach(agregar);
     this.historial_opt_remoto.forEach((opt) => {
-      const ya_en_rds = this.historial_rds.some(
-        (rds) =>
-          (opt.id_historial !== null && rds.id_historial === opt.id_historial) ||
-          (String(rds.codigo ?? "") === String(opt.codigo ?? "") &&
-            Math.abs((rds.fecha_info?.ms || 0) - (opt.fecha_info?.ms || 0)) < 5000)
+      const ya_en_rds = this.historial_rds.some((rds) =>
+        opt.id_historial !== null && opt.id_historial !== undefined
+          ? rds.id_historial === opt.id_historial
+          : String(rds.codigo ?? "") === String(opt.codigo ?? "") &&
+            Math.abs((rds.fecha_info?.ms || 0) - (opt.fecha_info?.ms || 0)) < 2500
       );
       if (!ya_en_rds) agregar(opt);
     });
@@ -169,7 +169,12 @@ export class MonitoringSync {
 
     return Array.from(mapa.values())
       .sort((a, b) => {
-        const diff_ms = (b.fecha_info?.ms || 0) - (a.fecha_info?.ms || 0);
+        const ms_a = a.fecha_info?.ms || 0;
+        const ms_b = b.fecha_info?.ms || 0;
+        if (a.id_historial && b.id_historial && Math.abs(ms_b - ms_a) < 2000) {
+          return b.id_historial - a.id_historial;
+        }
+        const diff_ms = ms_b - ms_a;
         if (diff_ms !== 0) return diff_ms;
         return (b.id_historial || 0) - (a.id_historial || 0);
       })
@@ -408,6 +413,19 @@ export class MonitoringSync {
       es_ultimo_conocido: false,
       nota: "Reportado por WSS en tiempo real · reconciliando RDS"
     };
+    this.historial_opt_remoto.unshift({
+      id_historial: datos.id_historial !== undefined && datos.id_historial !== null ? Number(datos.id_historial) : null,
+      comando: String(comando),
+      codigo: datos.codigo ?? null,
+      origen: String(datos.origen || "WSS"),
+      es_local: false,
+      fecha_info
+    });
+    if (this.historial_opt_remoto.length > 25) {
+      this.historial_opt_remoto.length = 25;
+    }
+    this.historial = this._combinar_historial();
+    this.carga_historial = this.historial.length > 0 ? "listo" : "vacio";
     this.carga_estado = "listo";
     this.error_estado = "";
     this._notificar();
@@ -628,11 +646,11 @@ export class MonitoringSync {
     const ahora = Date.now();
     this.historial_opt_remoto = this.historial_opt_remoto.filter((opt) => {
       const edad_ok = ahora - (opt.fecha_info?.ms || 0) < 12000;
-      const ya_en_rds = ordenados.some(
-        (rds) =>
-          (opt.id_historial !== null && rds.id_historial === opt.id_historial) ||
-          (String(rds.codigo ?? "") === String(opt.codigo ?? "") &&
-            Math.abs((rds.fecha_info?.ms || 0) - (opt.fecha_info?.ms || 0)) < 5000)
+      const ya_en_rds = ordenados.some((rds) =>
+        opt.id_historial !== null && opt.id_historial !== undefined
+          ? rds.id_historial === opt.id_historial
+          : String(rds.codigo ?? "") === String(opt.codigo ?? "") &&
+            Math.abs((rds.fecha_info?.ms || 0) - (opt.fecha_info?.ms || 0)) < 2500
       );
       return edad_ok && !ya_en_rds;
     });
