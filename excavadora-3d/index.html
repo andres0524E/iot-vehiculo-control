@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="es" data-bs-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#161920">
+  <title>Excavator 3000 · Gemelo Digital 3D</title>
+  <link rel="icon" type="image/svg+xml" href="../assets/img/favicon.svg">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="./css/styles.css">
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body class="twin-app">
+  <main class="twin-viewport" id="viewport-3d" aria-label="Visor 3D de la excavadora Excavator 3000">
+    <div id="webgl-fallback" class="webgl-fallback" hidden>
+      <i class="bi bi-cube" aria-hidden="true"></i>
+      <h2>No se pudo iniciar WebGL en este navegador</h2>
+      <p id="webgl-error-text">Verifica la aceleración por hardware o recarga la página.</p>
+    </div>
+  </main>
+
+  <header class="hud-topbar">
+    <div class="brand-pill">
+      <span class="brand-icon" aria-hidden="true"><i class="bi bi-truck-front-fill"></i></span>
+      <div class="brand-text">
+        <h1>Excavator 3000</h1>
+        <small>Gemelo 3D · Unidad #1</small>
+      </div>
+    </div>
+
+    <div class="cam-bar" role="group" aria-label="Vistas de cámara">
+      <button type="button" class="hud-btn cam-btn active" data-cam-preset="orbit">3/4</button>
+      <button type="button" class="hud-btn cam-btn" data-cam-preset="follow">Seguir</button>
+      <button type="button" class="hud-btn cam-btn" data-cam-preset="arm">Brazo</button>
+      <button type="button" class="hud-btn cam-btn" data-cam-preset="top">Arriba</button>
+      <button type="button" id="btn-center-cam" class="hud-btn" title="Centrar cámara">
+        <i class="bi bi-crosshair" aria-hidden="true"></i>
+      </button>
+      <button type="button" id="btn-reset-pos" class="hud-btn" title="Reiniciar posición">
+        <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>
+      </button>
+    </div>
+
+    <div class="top-actions">
+      <div id="pill-ws-status" class="ws-pill state-connecting" title="Estado del canal en tiempo real AWS WSS">
+        <span class="ws-dot" aria-hidden="true"></span>
+        <span id="txt-ws-status">Conectando WSS...</span>
+      </div>
+      <button type="button" id="btn-audio-toggle" class="hud-btn" aria-pressed="false" title="Activar o silenciar sonido del claxon">
+        <i id="icon-audio-toggle" class="bi bi-volume-mute-fill" aria-hidden="true"></i>
+      </button>
+      <button type="button" id="btn-toggle-panel" class="hud-btn hud-btn-accent" aria-expanded="true" title="Mostrar u ocultar panel de pruebas">
+        <i class="bi bi-sliders" aria-hidden="true"></i>
+        <span>Controles</span>
+      </button>
+    </div>
+  </header>
+
+  <section class="hud-telemetry" aria-label="Estado en vivo de la excavadora">
+    <div class="telemetry-main">
+      <span id="hud-fuente-badge" class="source-badge src-local">Listo</span>
+      <strong id="hud-comando-actual">En espera</strong>
+    </div>
+    <div class="telemetry-stats">
+      <span class="stat-chip"><i class="bi bi-compass" aria-hidden="true"></i> Rumbo <b id="stat-rumbo">0°</b></span>
+      <span class="stat-chip"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> Cabina <b id="stat-cabina">0°</b></span>
+      <span class="stat-chip"><i class="bi bi-cone-striped" aria-hidden="true"></i> Brazo <b id="stat-brazo">48%</b></span>
+      <span class="stat-chip" id="chip-led"><i class="bi bi-lightbulb-fill" aria-hidden="true"></i> <b id="stat-led">LED ON</b></span>
+      <span class="stat-chip" id="chip-sound"><i class="bi bi-megaphone-fill" aria-hidden="true"></i> <b id="stat-sound">SONIDO ON</b></span>
+    </div>
+  </section>
+
+  <aside id="panel-controles" class="hud-drawer" aria-label="Panel de pruebas y eventos">
+    <div class="drawer-head">
+      <div>
+        <h2>Pruebas y Eventos</h2>
+        <small id="txt-drawer-subtitle">Escuchando Control, Voz, Sensores y Gestos vía AWS</small>
+      </div>
+      <button type="button" id="btn-modo-envio" class="mode-switch mode-local" aria-pressed="false" title="Alternar entre pruebas locales y envío real a AWS">
+        <span class="mode-dot" aria-hidden="true"></span>
+        <span id="txt-modo-envio">Solo vista 3D</span>
+      </button>
+    </div>
+
+    <div class="drawer-body">
+      <div class="ctrl-group">
+        <div class="ctrl-label">Orugas y Detención</div>
+        <div class="dpad-grid">
+          <span class="dpad-spacer"></span>
+          <button type="button" class="cmd-btn" data-codigo="1"><i class="bi bi-arrow-up" aria-hidden="true"></i> Avanzar</button>
+          <span class="dpad-spacer"></span>
+          <button type="button" class="cmd-btn" data-codigo="8"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> Izq.</button>
+          <button type="button" class="cmd-btn cmd-stop" data-codigo="9"><i class="bi bi-stop-circle-fill" aria-hidden="true"></i> Detener</button>
+          <button type="button" class="cmd-btn" data-codigo="7"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Der.</button>
+          <span class="dpad-spacer"></span>
+          <button type="button" class="cmd-btn" data-codigo="2"><i class="bi bi-arrow-down" aria-hidden="true"></i> Atrás</button>
+          <span class="dpad-spacer"></span>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <div class="ctrl-label">Cabina y Brazo</div>
+        <div class="cmd-grid-2">
+          <button type="button" class="cmd-btn" data-codigo="3"><i class="bi bi-chevron-double-left" aria-hidden="true"></i> Cabina Izq.</button>
+          <button type="button" class="cmd-btn" data-codigo="4"><i class="bi bi-chevron-double-right" aria-hidden="true"></i> Cabina Der.</button>
+          <button type="button" class="cmd-btn" data-codigo="6"><i class="bi bi-arrow-up-right" aria-hidden="true"></i> Subir Brazo</button>
+          <button type="button" class="cmd-btn" data-codigo="5"><i class="bi bi-arrow-down-right" aria-hidden="true"></i> Bajar Brazo</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <div class="ctrl-label">Giros y Auxiliares</div>
+        <div class="cmd-grid-3">
+          <button type="button" class="cmd-btn" data-codigo="13">90° Izq.</button>
+          <button type="button" class="cmd-btn" data-codigo="14">90° Der.</button>
+          <button type="button" class="cmd-btn" data-codigo="15">360°</button>
+          <button type="button" class="cmd-btn" data-codigo="11"><i class="bi bi-lightbulb" aria-hidden="true"></i> LED</button>
+          <button type="button" class="cmd-btn" data-codigo="10"><i class="bi bi-megaphone" aria-hidden="true"></i> Sonido</button>
+          <button type="button" class="cmd-btn cmd-demo" data-codigo="12"><i class="bi bi-play-fill" aria-hidden="true"></i> Demo</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <div class="ctrl-label">Últimos movimientos recibidos</div>
+        <ul id="event-log" class="event-log">
+          <li class="event-empty">Esperando comandos de Control, Voz, Sensores o Gestos...</li>
+        </ul>
+      </div>
+
+      <details class="advanced-box">
+        <summary>Conexión AWS y Teclado</summary>
+        <div class="advanced-content">
+          <p class="adv-note">
+            Canal WSS: <code id="txt-ws-url">wss://3.214.170.24.nip.io/ws/vehiculos/1</code>
+          </p>
+          <p class="adv-note">
+            Teclado: <code>W A S D</code> orugas, <code>Q / E</code> cabina, <code>R / F</code> brazo, <code>L</code> LED, <code>H</code> sonido, <code>Espacio</code> detener.
+          </p>
+          <button type="button" id="btn-reconnect-ws" class="hud-btn btn-full">
+            <i class="bi bi-arrow-repeat" aria-hidden="true"></i> Reconectar AWS WSS
+          </button>
+        </div>
+      </details>
+    </div>
+  </aside>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
