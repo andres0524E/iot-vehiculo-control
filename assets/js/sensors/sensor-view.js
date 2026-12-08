@@ -21,6 +21,7 @@ export class SensorViewController {
     this.main_ui = main_ui;
     this.on_rds_confirmado = callbacks.on_rds_confirmado || null;
     this.on_movimiento_registrado = callbacks.on_movimiento_registrado || null;
+    this.on_animacion_3d = callbacks.on_animacion_3d || null;
 
     this.sns_ui = new SensorUiManager();
     this.calibracion_actual = null;
@@ -53,6 +54,14 @@ export class SensorViewController {
       },
       on_aceptacion_http: (info) => {
         this.sns_ui.mostrar_aceptacion_http(info);
+        this.on_animacion_3d?.({
+          comando: info.comando,
+          codigo: info.codigo,
+          id_historial: info.id_historial ?? null,
+          modo: info.modo,
+          origen: info.modo === "REMOTO" ? config.origen_control : "WEB-SENSOR-LOCAL",
+          fecha_hora: info.fecha_hora || new Date().toISOString()
+        });
         const es_stop_local = info.modo === "LOCAL" && Number(info.codigo) === 9;
         if (info.modo === "REMOTO" || (info.modo === "LOCAL" && !es_stop_local)) {
           this.on_movimiento_registrado?.({

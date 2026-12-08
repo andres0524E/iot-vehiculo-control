@@ -20,6 +20,7 @@ export class GestosViewController {
     this.main_ui = main_ui;
     this.on_rds_confirmado = callbacks.on_rds_confirmado || null;
     this.on_movimiento_registrado = callbacks.on_movimiento_registrado || null;
+    this.on_animacion_3d = callbacks.on_animacion_3d || null;
 
     this.cv_ui = new CvUiManager();
     this.calibracion_actual = null;
@@ -39,6 +40,14 @@ export class GestosViewController {
       },
       on_aceptacion_http: (info) => {
         this.cv_ui.mostrar_aceptacion_http(info);
+        this.on_animacion_3d?.({
+          comando: info.comando,
+          codigo: info.codigo,
+          id_historial: info.id_historial ?? null,
+          modo: info.modo,
+          origen: info.modo === "REMOTO" ? cv_config.origen_control : "WEB-CV-LOCAL",
+          fecha_hora: info.fecha_hora || new Date().toISOString()
+        });
         const es_stop_local = info.modo === "LOCAL" && Number(info.codigo) === 9;
         if (info.modo === "REMOTO" || (info.modo === "LOCAL" && !es_stop_local)) {
           this.on_movimiento_registrado?.({

@@ -35,33 +35,41 @@ test("1. Clasificación de origen para Control, Voz IA, Sensores, Gestos y Demos
   assert.equal(clasificar_origen("Demo: Excavación", "demo_movimiento").etiqueta, "Demo");
 });
 
-test("2. AVANZAR (1) y RETROCEDER (2) desplazan el chasis y giran ambas orugas", () => {
+test("2. AVANZAR (1) y RETROCEDER (2) mantienen la excavadora centrada, giran orugas y mueven banda", () => {
   const kin = new ExcavatorKinematics();
   kin.aplicar_comando(normalizar_comando_directo({ codigo: 1, origen: "WEB-CONTROL" }));
   avanzar_tiempo(kin, 1.0);
   const s1 = kin.obtener_snapshot();
-  assert.ok(s1.z > 1.5, `Se esperaba z > 1.5, obtenido ${s1.z}`);
+  assert.equal(s1.x, 0);
+  assert.equal(s1.z, 0);
+  assert.ok(s1.groundScroll > 1.5, `Se esperaba groundScroll > 1.5, obtenido ${s1.groundScroll}`);
+  assert.equal(s1.directionGlow, 1);
   assert.ok(s1.trackSpeedL > 0 && s1.trackSpeedR > 0);
 
   kin.aplicar_comando(normalizar_comando_directo({ codigo: 2, origen: "WEB-VOZ-IA-5.3" }));
   avanzar_tiempo(kin, 1.0);
   const s2 = kin.obtener_snapshot();
-  assert.ok(s2.z < s1.z - 1.5);
+  assert.equal(s2.x, 0);
+  assert.equal(s2.z, 0);
+  assert.ok(s2.groundScroll < s1.groundScroll - 1.5);
+  assert.equal(s2.directionGlow, -1);
   assert.ok(s2.trackSpeedL < 0 && s2.trackSpeedR < 0);
 });
 
-test("3. GIRAR_IZQUIERDA (8) y GIRAR_DERECHA (7) rotan chasis en sentido opuesto", () => {
+test("3. GIRAR_IZQUIERDA (8) y GIRAR_DERECHA (7) rotan chasis en su lugar en sentido opuesto", () => {
   const kin = new ExcavatorKinematics();
   kin.aplicar_comando(normalizar_comando_directo({ codigo: 8, origen: "WEB-SENSORES-5.2" }));
   avanzar_tiempo(kin, 0.8);
   const s_izq = kin.obtener_snapshot();
   assert.ok(s_izq.yaw > 0.8);
+  assert.equal(s_izq.spinGlow, 1);
   assert.ok(s_izq.trackSpeedL < 0 && s_izq.trackSpeedR > 0);
 
   kin.aplicar_comando(normalizar_comando_directo({ codigo: 7, origen: "WEB-CV-GESTOS-5.1" }));
   avanzar_tiempo(kin, 1.6);
   const s_der = kin.obtener_snapshot();
   assert.ok(s_der.yaw < -0.5);
+  assert.equal(s_der.spinGlow, -1);
   assert.ok(s_der.trackSpeedL > 0 && s_der.trackSpeedR < 0);
 });
 
@@ -71,6 +79,7 @@ test("4. Palanca izquierda (3) y derecha (4) giran torreta sin mover el chasis",
   avanzar_tiempo(kin, 0.8);
   let s = kin.obtener_snapshot();
   assert.ok(s.turretYaw > 0.9);
+  assert.equal(s.turretGlow, 1);
   assert.equal(s.x, 0);
   assert.equal(s.z, 0);
   assert.equal(s.yaw, 0);

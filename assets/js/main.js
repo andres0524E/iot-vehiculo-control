@@ -15,6 +15,7 @@ import { GuestViewController } from "./guest-view.js";
 import { GestosViewController } from "./cv/gestos-view.js";
 import { SensorViewController } from "./sensors/sensor-view.js";
 import { VoiceViewController } from "./voice/voice-view.js";
+import { Twin3DHost } from "./twin3d-host.js";
 import { formatear_fecha_hora, formatear_nombre_comando, resolver_nombre_evento } from "./format-utils.js";
 import { mostrar_notificacion } from "./toast.js";
 
@@ -33,12 +34,16 @@ const auth_session = new AuthSessionManager(api);
 const cmd_controller = new CommandController(api, ui);
 const demo_controller = new DemoController(api, ui, cmd_controller);
 const monitoring_view = new MonitoringView();
+const twin3d_host = new Twin3DHost();
 const gestos_view = new GestosViewController(api, ui, {
   on_rds_confirmado: (ok, es_error_db = false) => {
     actualizar_rds_autentico(ok, es_error_db);
   },
   on_movimiento_registrado: (mov) => {
     monitoring_sync.registrar_movimiento_modulo(mov);
+  },
+  on_animacion_3d: (mov) => {
+    twin3d_host.aplicar_movimiento(mov);
   }
 });
 const sensor_view = new SensorViewController(api, ui, {
@@ -47,6 +52,9 @@ const sensor_view = new SensorViewController(api, ui, {
   },
   on_movimiento_registrado: (mov) => {
     monitoring_sync.registrar_movimiento_modulo(mov);
+  },
+  on_animacion_3d: (mov) => {
+    twin3d_host.aplicar_movimiento(mov);
   }
 });
 const voice_view = new VoiceViewController(api, ui, {
@@ -55,6 +63,9 @@ const voice_view = new VoiceViewController(api, ui, {
   },
   on_movimiento_registrado: (mov) => {
     monitoring_sync.registrar_movimiento_modulo(mov);
+  },
+  on_animacion_3d: (mov) => {
+    twin3d_host.aplicar_movimiento(mov);
   },
   on_abrir_monitoreo: () => {
     navigation.cambiar_vista("monitoreo");
@@ -120,6 +131,7 @@ ui.indicador_rds_confirmado = () => {
 
 ui.on_comando_registrado = (mov) => {
   monitoring_sync.registrar_movimiento_modulo(mov);
+  twin3d_host.aplicar_movimiento(mov);
 };
 
 const monitoring_sync = new MonitoringSync(
@@ -147,6 +159,7 @@ const navigation = new NavigationController((vista, cambio, vista_previa) => {
   } else if (vista === "administracion" && cambio) {
     admin_view.renderizar_todo();
   }
+  twin3d_host.montar_en_vista(vista);
 }, auth_session);
 
 const joystick_zone = document.getElementById("joystick-zone");
@@ -165,6 +178,7 @@ const ws_client = new WsClient(
     gestos_view.procesar_evento_ws(payload);
     sensor_view.procesar_evento_ws(payload);
     voice_view.procesar_evento_ws(payload);
+    twin3d_host.procesar_evento_ws(payload);
     const ev = payload.evento || "mensaje";
     const f_ws = formatear_fecha_hora(payload.timestamp);
     const ts = f_ws.valido ? f_ws.hora : "";
@@ -774,6 +788,8 @@ window.addEventListener("keydown", (e) => {
 // Inicialización general de la aplicación
 firma_sesion_anterior = obtener_firma_sesion();
 navigation.iniciar();
+twin3d_host.montar_en_vista(navigation.obtener_vista_actual());
+twin3d_host.iniciar();
 admin_view.iniciar();
 demo_editor.iniciar();
 guest_view.iniciar();

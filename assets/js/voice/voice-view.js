@@ -16,6 +16,7 @@ export class VoiceViewController {
     this.on_rds_confirmado = callbacks.on_rds_confirmado || null;
     this.on_movimiento_registrado = callbacks.on_movimiento_registrado || null;
     this.on_abrir_monitoreo = callbacks.on_abrir_monitoreo || null;
+    this.on_animacion_3d = callbacks.on_animacion_3d || null;
 
     this.voz_ui = new VoiceUiManager();
     this.ai_client = new AiClient(config.voice_api_base_url);
@@ -35,6 +36,14 @@ export class VoiceViewController {
       },
       on_aceptacion_http: (info) => {
         this.voz_ui.mostrar_aceptacion_http(info);
+        this.on_animacion_3d?.({
+          comando: info.comando,
+          codigo: info.codigo,
+          id_historial: info.id_historial ?? null,
+          modo: info.modo,
+          origen: info.modo === "REMOTO" ? config.origen_control : "WEB-VOZ-IA-LOCAL",
+          fecha_hora: info.fecha_hora || new Date().toISOString()
+        });
         const es_stop_interno_local =
           info.modo === "LOCAL" &&
           Number(info.codigo) === 9 &&
