@@ -159,6 +159,10 @@ const navigation = new NavigationController((vista, cambio, vista_previa) => {
   } else if (vista === "administracion" && cambio) {
     admin_view.renderizar_todo();
   }
+  const vistas_mov = new Set(["control", "gestos", "sensor", "voz"]);
+  if (cambio && vistas_mov.has(vista_previa) && vistas_mov.has(vista)) {
+    twin3d_host.detener_visual_cambio_vista();
+  }
   twin3d_host.montar_en_vista(vista);
 }, auth_session);
 
@@ -173,6 +177,9 @@ const ws_client = new WsClient(
     gestos_view.establecer_disponibilidad_red({ ws: estado === "online" });
     sensor_view.establecer_disponibilidad_red({ ws: estado === "online" });
     voice_view.establecer_disponibilidad_red({ ws: estado !== "offline" });
+    if (estado === "offline") {
+      twin3d_host.al_perder_wss();
+    }
   },
   (payload) => {
     gestos_view.procesar_evento_ws(payload);
@@ -340,6 +347,7 @@ async function cambiar_vehiculo_activo(nuevo_id, { forzar = false } = {}) {
   cmd_controller.reiniciar_estado_control();
   config.id_vehiculo = id_num;
   monitoring_sync.establecer_vehiculo(id_num);
+  twin3d_host.establecer_vehiculo(id_num);
 
   const select_mis = document.getElementById("select-mis-vehiculos");
   if (select_mis && Array.from(select_mis.options).some((o) => Number(o.value) === id_num)) {

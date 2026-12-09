@@ -199,7 +199,7 @@ function posicionar_zapata_estadio(mesh, s_norm, half_len, radius) {
 
 export function createExcavatorModel(THREE) {
   const root = new THREE.Group();
-  root.name = "Excavator3000Root";
+  root.name = "excavator_root";
 
   const geometrias_dispose = [];
   const materiales_dispose = [];
@@ -355,6 +355,7 @@ export function createExcavatorModel(THREE) {
   // 1. CHASIS INFERIOR Y ORUGAS ROBUSTAS ("THICK TRACKS")
   // =========================================================================
   const chassisGroup = new THREE.Group();
+  chassisGroup.name = "chassis";
   root.add(chassisGroup);
 
   const viga_x = new THREE.Mesh(reg_geom(new THREE.BoxGeometry(1.52, 0.20, 0.50)), mat_gris_oscuro);
@@ -399,8 +400,9 @@ export function createExcavatorModel(THREE) {
   const geom_zapata = reg_geom(new THREE.BoxGeometry(0.40, 0.042, 0.14));
   const geom_garra = reg_geom(new THREE.BoxGeometry(0.39, 0.024, 0.032));
 
-  const construir_oruga = (lado_x) => {
+  const construir_oruga = (lado_x, nombre) => {
     const oruga = new THREE.Group();
+    oruga.name = nombre;
     oruga.position.set(lado_x, 0.28, 0);
     chassisGroup.add(oruga);
 
@@ -452,8 +454,8 @@ export function createExcavatorModel(THREE) {
     return { rueda_del, rueda_tras, shoes };
   };
 
-  const oruga_izq = construir_oruga(0.75);
-  const oruga_der = construir_oruga(-0.75);
+  const oruga_izq = construir_oruga(0.75, "track_left");
+  const oruga_der = construir_oruga(-0.75, "track_right");
 
   // Flechas luminosas en piso para AVANZAR / RETROCEDER / GIROS
   const flechas_piso = new THREE.Group();
@@ -502,6 +504,7 @@ export function createExcavatorModel(THREE) {
   // 2. TORRETA SUPERIOR ROTATORIA + CABINA BLANCA CON JAULA FOPS + LED TECHO
   // =========================================================================
   const turretPivot = new THREE.Group();
+  turretPivot.name = "turret_pivot";
   turretPivot.position.set(0, 0.66, 0);
   root.add(turretPivot);
 
@@ -627,6 +630,7 @@ export function createExcavatorModel(THREE) {
 
   // CABINA BLANCA CON JAULA FOPS GRIS Y LED DE TECHO (Foto 1 y Foto 2)
   const cabGroup = new THREE.Group();
+  cabGroup.name = "cab";
   cabGroup.position.set(0.34, 0.15, 0.30);
   turretSpring.add(cabGroup);
 
@@ -750,6 +754,7 @@ export function createExcavatorModel(THREE) {
   // 3. BRAZO ARTICULADO CURVADO + ESLABÓN H + PISTONES HIDRÁULICOS
   // =========================================================================
   const boomPivot = new THREE.Group();
+  boomPivot.name = "boom_pivot";
   boomPivot.position.set(-0.22, 0.44, 0.56);
   turretSpring.add(boomPivot);
 
@@ -790,6 +795,7 @@ export function createExcavatorModel(THREE) {
 
   // Antebrazo (Stick) con calcomanía "TRUCK" (Fotos 2 y 3)
   const stickPivot = new THREE.Group();
+  stickPivot.name = "stick_pivot";
   stickPivot.position.set(0, 0.88, 2.04);
   boomPivot.add(stickPivot);
 
@@ -830,6 +836,7 @@ export function createExcavatorModel(THREE) {
 
   // Cucharón / Pala metálica con eslabón H gris oscuro y 5 dientes
   const bucketPivot = new THREE.Group();
+  bucketPivot.name = "bucket_pivot";
   bucketPivot.position.set(0, -1.16, 0);
   stickPivot.add(bucketPivot);
 

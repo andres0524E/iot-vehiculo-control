@@ -200,4 +200,15 @@ test("9. Eventos WSS reales (movimiento_individual, demo_movimiento, demo_fin, e
   assert.equal(kin.obtener_snapshot().z, 0);
 });
 
-console.log(`\nResumen: ${aprobadas}/9 pruebas aprobadas.`);
+test("10. Eventos malformados y comandos desconocidos se rechazan de forma segura", () => {
+  assert.equal(normalizar_evento_ws(null), null);
+  assert.equal(normalizar_evento_ws({}), null);
+  assert.equal(normalizar_evento_ws({ evento: "desconocido" }), null);
+  assert.equal(normalizar_comando_directo({ codigo: null, comando: "vuela al espacio" }), null);
+
+  const kin = new ExcavatorKinematics();
+  kin.aplicar_comando(null);
+  assert.equal(kin.obtener_snapshot().modo_activo, "DETENIDO");
+});
+
+console.log(`\nResumen: ${aprobadas}/10 pruebas aprobadas.`);

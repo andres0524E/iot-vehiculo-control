@@ -1,7 +1,8 @@
 /**
- * Anfitrión único de WebGL/Three.js compartido entre Control, Gestos, Sensor y Voz IA.
+ * Anfitrión único de WebGL/Three.js compartido entre Control, Gestos, Sensor, Voz IA y Monitoreo.
  * Mantiene una sola instancia de Excavator3DScene y la reubica dinámicamente en el
- * contenedor visible de la pestaña activa para evitar múltiples contextos WebGL.
+ * contenedor visible de la pestaña activa, con protección contra duplicados, eventos
+ * obsoletos, caída WSS y pantalla completa.
  */
 import { twin_config } from "../../excavadora-3d/js/twin-config.js";
 import { normalizar_comando_directo, normalizar_evento_ws } from "../../excavadora-3d/js/command-normalizer.js";
@@ -18,11 +19,13 @@ const SLOTS_POR_VISTA = {
   control: "slot-3d-control",
   gestos: "slot-3d-gestos",
   sensor: "slot-3d-sensor",
-  voz: "slot-3d-voz"
+  voz: "slot-3d-voz",
+  monitoreo: "slot-3d-monitoreo"
 };
 
 export class Twin3DHost {
   constructor() {
+    this.id_vehiculo = Number(twin_config.id_vehiculo);
     this.kinematics = new ExcavatorKinematics();
     this.sound_fx = new SoundFx();
     this.scene_3d = null;
@@ -33,6 +36,11 @@ export class Twin3DHost {
 
     this._hist_vistos = [];
     this._ultimo_rest_sin_id = null;
+    this._ultimo_wss_ms = 0;
+    this._ultimo_fue_remoto = false;
+    this._fps_frames = 0;
+    this._fps_last_ts = performance.now();
+    this._fps_actual = 0;
     this._channel = null;
 
     this.stage_el = this._crear_dom_stage();
@@ -43,8 +51,10 @@ export class Twin3DHost {
     this.chip_led = this.stage_el.querySelector(".twin3d-chip-led");
     this.chip_sound = this.stage_el.querySelector(".twin3d-chip-sound");
     this.chip_angles = this.stage_el.querySelector(".twin3d-chip-angles");
+    this.chip_est = this.stage_el.querySelector(".twin3d-chip-est");
     this.btn_cam = this.stage_el.querySelector(".twin3d-btn-cam");
     this.btn_reset = this.stage_el.querySelector(".twin3d-btn-reset");
+    this.btn_fs = this.stage_el.querySelector(".twin3d-btn-fs");
 
     this._vincular_eventos_hud();
   }
@@ -69,8 +79,11 @@ export class Twin3DHost {
             <i class="bi bi-camera-video" aria-hidden="true"></i>
             <span>3/4</span>
           </button>
-          <button type="button" class="twin3d-mini-btn twin3d-btn-reset" title="Reiniciar postura 3D">
+          <button type="button" class="twin3d-mini-btn twin3d-btn-reset" title="Restablecer vista 3D (solo visual, no mueve el vehículo físico)">
             <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>
+          </button>
+          <button type="button" class="twin3d-mini-btn twin3d-btn-fs" title="Pantalla completa 3D" aria-label="Pantalla completa 3D">
+            <i class="bi bi-fullscreen" aria-hidden="true"></i>
           </button>
         </div>
       </div>
@@ -78,6 +91,7 @@ export class Twin3DHost {
         <span class="twin3d-mini-chip twin3d-chip-led"><i class="bi bi-lightbulb-fill" aria-hidden="true"></i> LED ON</span>
         <span class="twin3d-mini-chip twin3d-chip-sound"><i class="bi bi-volume-up-fill" aria-hidden="true"></i> SONIDO</span>
         <span class="twin3d-mini-chip twin3d-chip-angles">0° · Cab 0° · Brazo 45%</span>
+        <span class="twin3d-mini-chip twin3d-chip-est" title="Sin encoders físicos en el microcontrolador">Pose estimada</span>
       </div>
     `;
     return el;
@@ -97,6 +111,49 @@ export class Twin3DHost {
       this.scene_3d?.centerOnExcavator();
       this._actualizar_hud(this.kinematics.obtener_snapshot());
     });
+
+    if (this.btn_fs) {
+      if (typeof document !== "undefined" && document.fullscreenEnabled === false) {
+        this.btn_fs.hidden = true;
+      } else {
+        this.btn_fs.addEventListener("click", async () => {
+          try {
+            if (document.fullscreenElement === this.stage_el) {
+              await document.exitFullscreen();
+            } else {
+              await this.stage_el.requestFullscreen();
+            }
+          } catch (_err) {
+            // Pantalla completa no permitida por el navegador
+          }
+        });
+      }
+    }
+
+    if (typeof document !== "undefined") {
+      document.addEventListener("fullscreenchange", this._on_fullscreen_change);
+    }
+  }
+
+  _on_fullscreen_change = () => {
+    const activo = document.fullscreenElement === this.stage_el;
+    const icon = this.btn_fs?.querySelector("i");
+    if (icon) {
+      icon.className = activo ? "bi bi-fullscreen-exit" : "bi bi-fullscreen";
+    }
+    this._reajustar_tamano();
+  };
+
+  establecer_vehiculo(id_vehiculo) {
+    const id_num = Number(id_vehiculo);
+    if (!id_num || id_num === this.id_vehiculo) return;
+    this.id_vehiculo = id_num;
+    this._hist_vistos = [];
+    this._ultimo_rest_sin_id = null;
+    this._ultimo_wss_ms = 0;
+    this._ultimo_fue_remoto = false;
+    this.kinematics.reiniciar_posicion();
+    this._actualizar_hud(this.kinematics.obtener_snapshot());
   }
 
   async iniciar() {
@@ -127,6 +184,7 @@ export class Twin3DHost {
       });
 
       this.last_ts = performance.now();
+      this._fps_last_ts = this.last_ts;
       const loop = (now) => {
         const dt = Math.min(0.05, Math.max(0.001, (now - this.last_ts) / 1000));
         this.last_ts = now;
@@ -135,6 +193,13 @@ export class Twin3DHost {
         const snap = this.kinematics.obtener_snapshot();
         if (this.scene_3d && !this.scene_3d.paused) {
           this.scene_3d.renderFrame(snap, dt, now / 1000);
+          this._fps_frames += 1;
+          const elapsed_fps = now - this._fps_last_ts;
+          if (elapsed_fps >= 500) {
+            this._fps_actual = Math.round((this._fps_frames * 1000) / elapsed_fps);
+            this._fps_frames = 0;
+            this._fps_last_ts = now;
+          }
           this._actualizar_hud(snap);
         }
         this.raf_id = requestAnimationFrame(loop);
@@ -172,6 +237,35 @@ export class Twin3DHost {
     setTimeout(() => this.scene_3d?.resize(), 70);
   }
 
+  al_perder_wss() {
+    if (!this._ultimo_fue_remoto) return;
+    this._ultimo_fue_remoto = false;
+    const stop_norm = normalizar_comando_directo({
+      codigo: 9,
+      comando: "DETENER",
+      origen: "AWS WSS"
+    });
+    if (stop_norm) {
+      stop_norm.etiqueta = "WSS desconectado · Paro";
+      this.kinematics.aplicar_comando(stop_norm);
+      this._actualizar_hud(this.kinematics.obtener_snapshot());
+    }
+  }
+
+  detener_visual_cambio_vista() {
+    if (!this.kinematics.obtener_snapshot().en_movimiento) return;
+    const stop_norm = normalizar_comando_directo({
+      codigo: 9,
+      comando: "DETENER",
+      origen: "LOCAL"
+    });
+    if (stop_norm) {
+      stop_norm.etiqueta = "Cambio de pestaña · Detener";
+      this.kinematics.aplicar_comando(stop_norm);
+      this._actualizar_hud(this.kinematics.obtener_snapshot());
+    }
+  }
+
   _ya_procesado(norm, desde_wss = false) {
     if (norm.id_historial !== null && norm.id_historial !== undefined) {
       const key = `hist:${norm.id_historial}`;
@@ -203,6 +297,11 @@ export class Twin3DHost {
     if (!norm) return;
     if (!norm.es_estado_inicial && this._ya_procesado(norm, desde_wss)) {
       return;
+    }
+
+    if (!norm.es_estado_inicial) {
+      this._ultimo_fue_remoto =
+        desde_wss || (Boolean(norm.origen_raw) && !String(norm.origen_raw).toUpperCase().includes("LOCAL"));
     }
 
     const res = this.kinematics.aplicar_comando(norm);
@@ -250,8 +349,27 @@ export class Twin3DHost {
   }
 
   procesar_evento_ws(payload) {
+    if (!payload || typeof payload !== "object") return;
+    if (payload.id_vehiculo !== undefined && payload.id_vehiculo !== null) {
+      if (Number(payload.id_vehiculo) !== this.id_vehiculo) {
+        return;
+      }
+    }
+
     const norm = normalizar_evento_ws(payload);
     if (!norm || norm.tipo !== "comando") return;
+
+    // Ignorar eventos WSS obsoletos fuera de orden
+    if (!norm.es_estado_inicial && !norm.es_demo_paso && norm.timestamp) {
+      const ev_ms = new Date(norm.timestamp).getTime();
+      if (Number.isFinite(ev_ms) && ev_ms > 0) {
+        if (this._ultimo_wss_ms > 0 && ev_ms < this._ultimo_wss_ms - 1500) {
+          return;
+        }
+        this._ultimo_wss_ms = Math.max(this._ultimo_wss_ms, ev_ms);
+      }
+    }
+
     this._aplicar_normalizado(norm, { desde_wss: true, emitir_broadcast: false });
   }
 
@@ -279,12 +397,18 @@ export class Twin3DHost {
     if (this.chip_angles) {
       this.chip_angles.textContent = `${snap.rumbo_deg}° · Cab ${snap.cabina_deg}° · Brazo ${snap.armPercent}%`;
     }
+    if (this.chip_est) {
+      this.chip_est.textContent = this._fps_actual > 0 ? `Pose estimada · ${this._fps_actual} FPS` : "Pose estimada";
+    }
   }
 
   destruir() {
     if (this.raf_id) {
       cancelAnimationFrame(this.raf_id);
       this.raf_id = null;
+    }
+    if (typeof document !== "undefined") {
+      document.removeEventListener("fullscreenchange", this._on_fullscreen_change);
     }
     this._channel?.close();
     this._channel = null;
