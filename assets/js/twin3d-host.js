@@ -267,6 +267,10 @@ export class Twin3DHost {
   }
 
   _ya_procesado(norm, desde_wss = false) {
+    if (!desde_wss && !String(norm.origen_raw || "").toUpperCase().includes("LOCAL")) {
+      this._ultimo_rest_sin_id = { codigo: norm.codigo, at: Date.now() };
+    }
+
     if (norm.id_historial !== null && norm.id_historial !== undefined) {
       const key = `hist:${norm.id_historial}`;
       if (this._hist_vistos.includes(key)) {
@@ -283,12 +287,9 @@ export class Twin3DHost {
       desde_wss &&
       this._ultimo_rest_sin_id &&
       this._ultimo_rest_sin_id.codigo === norm.codigo &&
-      Date.now() - this._ultimo_rest_sin_id.at < 400
+      Date.now() - this._ultimo_rest_sin_id.at < 800
     ) {
       return true;
-    }
-    if (!desde_wss && String(norm.origen_raw || "").includes("WEB-")) {
-      this._ultimo_rest_sin_id = { codigo: norm.codigo, at: Date.now() };
     }
     return false;
   }

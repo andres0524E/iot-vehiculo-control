@@ -263,11 +263,15 @@ export class ExcavatorKinematics {
     }
 
     if (cod === 11) {
+      this.demo_local = null;
+      this._detener_vectores_movimiento();
       this.ledOn = !this.ledOn;
       return { disparar_bocina: false };
     }
 
     if (cod === 10) {
+      this.demo_local = null;
+      this._detener_vectores_movimiento();
       this.soundOn = !this.soundOn;
       this.hornPulse = 1;
       return { disparar_bocina: this.soundOn };

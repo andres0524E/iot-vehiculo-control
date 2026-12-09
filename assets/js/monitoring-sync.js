@@ -1,6 +1,60 @@
 import { config } from "./config.js";
 import { formatear_fecha_hora, normalizar_nombre_vehiculo, resolver_nombre_evento } from "./format-utils.js";
 
+function normalizar_clave_comando(nombre) {
+  return String(nombre || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/_/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function inferir_codigo_por_nombre(nombre) {
+  const t = normalizar_clave_comando(nombre);
+  if (!t) return null;
+  if (t.includes("360") || t.includes("vuelta completa")) return 15;
+  if (t.includes("90") && t.includes("izq")) return 13;
+  if (t.includes("90") && t.includes("der")) return 14;
+  if (t.includes("palanca") && t.includes("izq")) return 3;
+  if (t.includes("palanca") && t.includes("der")) return 4;
+  if (t.includes("subir")) return 6;
+  if (t.includes("bajar")) return 5;
+  if (t.includes("avanz")) return 1;
+  if (t.includes("retroced") || t.includes("reversa") || t.includes("atras")) return 2;
+  if (t.includes("izquierd")) return 8;
+  if (t.includes("derech")) return 7;
+  if (t.includes("deten") || t.includes("stop") || t.includes("parar")) return 9;
+  if (t.includes("sonid") || t.includes("bocina")) return 10;
+  if (t.includes("led") || t.includes("luz")) return 11;
+  if (t.includes("demo")) return 12;
+  return null;
+}
+
+function es_mismo_movimiento(a, b, ventana_ms = 5000) {
+  if (!a || !b) return false;
+  const id_a = a.id_historial !== null && a.id_historial !== undefined ? Number(a.id_historial) : null;
+  const id_b = b.id_historial !== null && b.id_historial !== undefined ? Number(b.id_historial) : null;
+  if (id_a !== null && id_b !== null) {
+    return id_a === id_b;
+  }
+
+  const ms_a = Number(a.fecha_info?.ms || 0);
+  const ms_b = Number(b.fecha_info?.ms || 0);
+  if (ms_a > 0 && ms_b > 0 && Math.abs(ms_a - ms_b) >= ventana_ms) {
+    return false;
+  }
+
+  const cod_a = a.codigo !== null && a.codigo !== undefined && String(a.codigo).trim() !== "" ? Number(a.codigo) : null;
+  const cod_b = b.codigo !== null && b.codigo !== undefined && String(b.codigo).trim() !== "" ? Number(b.codigo) : null;
+  if (cod_a !== null && cod_b !== null) {
+    return cod_a === cod_b;
+  }
+
+  return normalizar_clave_comando(a.comando) === normalizar_clave_comando(b.comando);
+}
+
 export class MonitoringSync {
   constructor(api_client, on_state_change, on_rds_status = null) {
     this.api = api_client;
@@ -82,10 +136,15 @@ export class MonitoringSync {
     const fecha_info = formatear_fecha_hora(fecha_hora || new Date().toISOString());
     const es_local = String(modo || "").toUpperCase() === "LOCAL";
 
+    const codigo_norm =
+      codigo !== null && codigo !== undefined && String(codigo).trim() !== ""
+        ? Number(codigo)
+        : inferir_codigo_por_nombre(comando);
+
     const registro = {
       id_historial: id_historial !== null && id_historial !== undefined ? Number(id_historial) : null,
       comando: String(comando),
-      codigo: codigo ?? null,
+      codigo: codigo_norm,
       origen: String(origen || (es_local ? "LOCAL" : "REMOTO")),
       es_local,
       fecha_info
@@ -111,6 +170,10 @@ export class MonitoringSync {
         nota: "Ejecutado en Modo Local (sin transmisión a AWS)"
       };
     } else {
+      // Reemplaza ecos genéricos de WSS sin id_historial si coincide en tiempo y comando
+      this.historial_opt_remoto = this.historial_opt_remoto.filter(
+        (opt) => opt.id_historial !== null || !es_mismo_movimiento(opt, registro, 4500)
+      );
       this.historial_opt_remoto.unshift(registro);
       if (this.historial_opt_remoto.length > 25) {
         this.historial_opt_remoto.length = 25;
@@ -141,7 +204,8 @@ export class MonitoringSync {
   }
 
   _combinar_historial() {
-    const mapa = new Map();
+    const lista = [];
+    const claves = new Set();
     const agregar = (item) => {
       if (!item || !item.comando) return;
       const ms = Number(item.fecha_info?.ms || 0);
@@ -149,25 +213,23 @@ export class MonitoringSync {
       const clave =
         item.id_historial !== null && item.id_historial !== undefined
           ? `id:${item.id_historial}`
-          : `${item.es_local ? "loc" : "rem"}:${item.codigo ?? ""}:${item.comando}:${bucket_sec}:${item.origen || ""}`;
-      if (!mapa.has(clave)) {
-        mapa.set(clave, item);
+          : `${item.es_local ? "loc" : "rem"}:${item.codigo ?? ""}:${normalizar_clave_comando(item.comando)}:${bucket_sec}:${item.origen || ""}`;
+      if (!claves.has(clave)) {
+        claves.add(clave);
+        lista.push(item);
       }
     };
 
     this.historial_rds.forEach(agregar);
     this.historial_opt_remoto.forEach((opt) => {
-      const ya_en_rds = this.historial_rds.some((rds) =>
-        opt.id_historial !== null && opt.id_historial !== undefined
-          ? rds.id_historial === opt.id_historial
-          : String(rds.codigo ?? "") === String(opt.codigo ?? "") &&
-            Math.abs((rds.fecha_info?.ms || 0) - (opt.fecha_info?.ms || 0)) < 2500
+      const duplicado = lista.some(
+        (existente) => !existente.es_local && es_mismo_movimiento(existente, opt, 5000)
       );
-      if (!ya_en_rds) agregar(opt);
+      if (!duplicado) agregar(opt);
     });
     this.historial_local.forEach(agregar);
 
-    return Array.from(mapa.values())
+    return lista
       .sort((a, b) => {
         const ms_a = a.fecha_info?.ms || 0;
         const ms_b = b.fecha_info?.ms || 0;
@@ -396,13 +458,27 @@ export class MonitoringSync {
       return;
     }
 
+    const codigo_resuelto =
+      datos.codigo !== undefined && datos.codigo !== null && String(datos.codigo).trim() !== ""
+        ? Number(datos.codigo)
+        : inferir_codigo_por_nombre(comando);
+
+    const opt_ws = {
+      id_historial: datos.id_historial !== undefined && datos.id_historial !== null ? Number(datos.id_historial) : null,
+      comando: String(comando),
+      codigo: codigo_resuelto,
+      origen: String(datos.origen || "WSS"),
+      es_local: false,
+      fecha_info
+    };
+
     this.demo_activa = null;
     this._ultimo_wss_recibido_en = Date.now();
     this.estado_actual = {
-      comando: String(comando),
-      codigo: datos.codigo ?? null,
+      comando: opt_ws.comando,
+      codigo: opt_ws.codigo,
       id_comando: datos.id_comando ?? null,
-      id_historial: datos.id_historial ?? null,
+      id_historial: opt_ws.id_historial,
       vehiculo: normalizar_nombre_vehiculo(datos.vehiculo || this.nombre_vehiculo),
       origen: datos.origen || "Evento en vivo WSS",
       conectado: datos.conectado ?? null,
@@ -413,16 +489,16 @@ export class MonitoringSync {
       es_ultimo_conocido: false,
       nota: "Reportado por WSS en tiempo real · reconciliando RDS"
     };
-    this.historial_opt_remoto.unshift({
-      id_historial: datos.id_historial !== undefined && datos.id_historial !== null ? Number(datos.id_historial) : null,
-      comando: String(comando),
-      codigo: datos.codigo ?? null,
-      origen: String(datos.origen || "WSS"),
-      es_local: false,
-      fecha_info
-    });
-    if (this.historial_opt_remoto.length > 25) {
-      this.historial_opt_remoto.length = 25;
+
+    const ya_existe_remoto =
+      this.historial_rds.some((rds) => es_mismo_movimiento(rds, opt_ws, 4500)) ||
+      this.historial_opt_remoto.some((opt) => es_mismo_movimiento(opt, opt_ws, 4500));
+
+    if (!ya_existe_remoto) {
+      this.historial_opt_remoto.unshift(opt_ws);
+      if (this.historial_opt_remoto.length > 25) {
+        this.historial_opt_remoto.length = 25;
+      }
     }
     this.historial = this._combinar_historial();
     this.carga_historial = this.historial.length > 0 ? "listo" : "vacio";
@@ -645,13 +721,8 @@ export class MonitoringSync {
     this.historial_rds = ordenados;
     const ahora = Date.now();
     this.historial_opt_remoto = this.historial_opt_remoto.filter((opt) => {
-      const edad_ok = ahora - (opt.fecha_info?.ms || 0) < 12000;
-      const ya_en_rds = ordenados.some((rds) =>
-        opt.id_historial !== null && opt.id_historial !== undefined
-          ? rds.id_historial === opt.id_historial
-          : String(rds.codigo ?? "") === String(opt.codigo ?? "") &&
-            Math.abs((rds.fecha_info?.ms || 0) - (opt.fecha_info?.ms || 0)) < 2500
-      );
+      const edad_ok = ahora - (opt.fecha_info?.ms || 0) < 6000;
+      const ya_en_rds = ordenados.some((rds) => es_mismo_movimiento(rds, opt, 5000));
       return edad_ok && !ya_en_rds;
     });
     this.historial = this._combinar_historial();

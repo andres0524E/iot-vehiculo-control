@@ -125,20 +125,28 @@ test("6. Giros discretos 90° izq (13), 90° der (14) y 360° (15) completan án
   assert.equal(s.modo_activo, "DETENIDO");
 });
 
-test("7. LED (11) y SONIDO (10) alternan auxiliares sin detener movimiento activo", () => {
+test("7. LED (11) y SONIDO (10) alternan auxiliares y detienen el movimiento previo", () => {
   const kin = new ExcavatorKinematics();
   kin.aplicar_comando(normalizar_comando_directo({ codigo: 1, origen: "WEB-CONTROL" }));
+  avanzar_tiempo(kin, 0.3);
+  assert.equal(kin.obtener_snapshot().modo_activo, "AVANZAR");
+
   kin.aplicar_comando(normalizar_comando_directo({ codigo: 11, origen: "WEB-VOZ-IA-5.3" }));
   let s = kin.obtener_snapshot();
   assert.equal(s.ledOn, false);
-  assert.equal(s.modo_activo, "AVANZAR");
+  assert.equal(s.modo_activo, "DETENIDO");
+  assert.equal(s.linearVel, 0);
+  assert.equal(s.trackSpeedL, 0);
+  assert.equal(s.trackSpeedR, 0);
 
+  kin.aplicar_comando(normalizar_comando_directo({ codigo: 7, origen: "WEB-CONTROL" }));
   const res_sonido = kin.aplicar_comando(normalizar_comando_directo({ codigo: 10, origen: "WEB-CONTROL" }));
   s = kin.obtener_snapshot();
   assert.equal(res_sonido.disparar_bocina, false); // inició en true y alternó a false
   assert.equal(s.soundOn, false);
   assert.equal(s.hornPulse, 1);
-  assert.equal(s.modo_activo, "AVANZAR");
+  assert.equal(s.modo_activo, "DETENIDO");
+  assert.equal(s.angularVel, 0);
 });
 
 test("8. DETENER (9) cancela demo local, giro discreto o movimiento continuo", () => {
